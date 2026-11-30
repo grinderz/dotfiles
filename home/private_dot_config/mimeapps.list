@@ -38,6 +38,8 @@ x-scheme-handler/unknown=helium.desktop
 x-scheme-handler/clash=flclash-url-handler.desktop
 x-scheme-handler/clashmeta=flclash-url-handler.desktop
 x-scheme-handler/flclash=flclash-url-handler.desktop
+x-scheme-handler/flclashx=flclash-url-handler.desktop
+x-scheme-handler/clashx=flclash-url-handler.desktop
 
 [Added Associations]
 x-scheme-handler/mailto=aerc.desktop;

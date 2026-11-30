@@ -218,12 +218,12 @@ permission flow — `sed -i`, `tee`, `find -exec` and `~/.ssh/config` stay
 allowed on purpose, since a guard that fires on daily work only teaches
 everyone to work around it.
 
-Both agents keep their files away from `agents.deny_paths` in
-`.chezmoidata.toml` (the FlClash data, per OS): Claude through `Read`/`Edit`
-deny rules and its sandbox `denyRead`/`denyWrite`, Codex through the
-`dotfiles` permission profile. The merges keep deny entries added locally,
-so a path dropped from `deny_paths` alone would stay; move it to
-`agents.retired_deny_paths` instead and apply removes it everywhere.
+Both agents block access to the paths listed for their OS under
+`[data.agents.deny_paths]` in the private `~/.config/chezmoi/chezmoi.toml`.
+Claude uses `Read`/`Edit` deny rules and sandbox `denyRead`/`denyWrite` lists.
+Codex uses the `dotfiles` permission profile. Both merges preserve local
+deny rules. To lift a restriction, move the path from the OS lists to
+`retired_deny_paths` under `[data.agents]` and run `chezmoi apply`.
 Telemetry, error reporting and feedback prompts are off in both.
 
 Codex receives the corresponding Claude defaults through a merged
@@ -460,6 +460,13 @@ repo. Templates guard on machine-local data from
 `~/.config/chezmoi/chezmoi.toml`:
 
 ```toml
+[data.agents]
+retired_deny_paths = []
+
+[data.agents.deny_paths]
+linux = ["~/example-private"]
+darwin = ["~/example-private"]
+
 [data.work]
 name = "..."
 email = "..."

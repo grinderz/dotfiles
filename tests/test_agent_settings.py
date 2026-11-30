@@ -14,12 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTIFY = ROOT / 'home/dot_local/bin/executable_codex-notify'
 GUARD = ROOT / 'home/dot_local/bin/executable_agent-bash-guard'
 DENY_PATHS = {
-    'linux': ['~/.local/share/com.follow.clash', '~/shared-private'],
+    'linux': ['~/.local/share/example', '~/shared-private'],
     'darwin': [
-        '~/Library/Application Support/com.follow.clash',
-        '~/Library/Preferences/com.follow.clash.plist',
-        '~/Library/Application Support/FlClashX',
-        '~/Library/Preferences/com.pluralplay.FlClashX.plist',
+        '~/Library/Application Support/Example App',
+        '~/Library/Preferences/org.example.app.plist',
         '~/shared-private',
     ],
 }
@@ -322,7 +320,7 @@ enabled = false
         self.assertNotIn('sandbox_workspace_write', data)
         self.assertEqual(tomllib.loads(self.merge(rendered)), data)
 
-    def test_codex_denies_flclash_and_migrates_workspace_options(self):
+    def test_codex_denies_configured_paths_and_migrates_workspace_options(self):
         fixture = '''sandbox_mode = "workspace-write"
 [sandbox_workspace_write]
 writable_roots = ["/tmp/extra-project"]
@@ -349,7 +347,7 @@ extends = ":read-only"
         self.assertEqual(tomllib.loads(self.merge(rendered)), data)
 
     @unittest.skipUnless(shutil.which('jq'), 'Claude settings merge requires jq')
-    def test_claude_denies_flclash_without_losing_local_restrictions(self):
+    def test_claude_denies_configured_paths_and_preserves_local_restrictions(self):
         script = self.claude_script()
         fixture = {
             'model': 'local-model',
