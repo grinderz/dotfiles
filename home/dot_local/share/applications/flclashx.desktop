@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=FlClashX
+GenericName=FlClashX
+Comment=FlClashX
+Exec=env GDK_BACKEND=x11 flclashx
+Icon=flclashx
+Terminal=false
+Categories=Network;
+Keywords=FlClashX;Clash;Mihomo;Proxy;
+MimeType=x-scheme-handler/clash;x-scheme-handler/clashmeta;x-scheme-handler/flclash;x-scheme-handler/flclashx;x-scheme-handler/clashx;
+StartupNotify=true
+StartupWMClass=com.follow.clashx

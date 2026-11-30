@@ -183,11 +183,8 @@ assign [app_id="jetbrains-pycharm"] workspace $ws4
 assign [app_id="jetbrains-goland"] workspace $ws4
 assign [app_id="jetbrains-datagrip"] workspace $ws4
 # Two IDEs on one workspace go tabbed, each gets the whole screen
-# (dialogs and the splash are floating and keep out of it); the
-# workspace container takes the layout, so Sublime windows join the tabs
+# (dialogs and the splash are floating and keep out of it)
 for_window [app_id="^jetbrains-" tiling] layout tabbed
-assign [app_id="sublime_text"] workspace $ws4
-assign [app_id="smerge"] workspace $ws4
 assign [app_id="firefox"] workspace $ws5
 assign [app_id="org.gnome.Evolution"] workspace $ws6
 assign [app_id="aerc"] workspace $ws6
