@@ -6,6 +6,17 @@ show_hidden = false
 sort_by = "natural"
 sort_dir_first = true
 
+[opener]
+brave = [
+	{ run = "brave -- %s", desc = "Open in Brave", orphan = true, for = "linux" },
+	{ run = 'open -a "Brave Browser" %s', desc = "Open in Brave", for = "macos" },
+]
+
+[open]
+prepend_rules = [
+	{ url = "*.{html,htm}", use = [ "edit", "brave", "reveal" ] },
+]
+
 [plugin]
 prepend_previewers = [
 	{ mime = "application/pdf", run = "noop" },
