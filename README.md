@@ -1104,8 +1104,7 @@ of `memory/MEMORY.md`.
 `/memory-dream` (`~/.claude/skills/memory-dream`) consolidates the auto
 memory by hand, the way the built-in auto-dream would. The built-in one
 depends on a server-side feature flag, and Claude Code fetches no flags
-while `DISABLE_TELEMETRY` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`
-is set (to any value, `0` included). The
+while `DISABLE_TELEMETRY` is set (to any value, `0` included). The
 skill reads what the user typed in the sessions since the last run
 (through `jq`, without the tool output), finds
 memories that have drifted from the code, and shows a numbered plan of

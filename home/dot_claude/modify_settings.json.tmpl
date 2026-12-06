@@ -3,10 +3,16 @@
 # /config, allowlist additions, plugin toggles), so a plain template would
 # wipe them on every apply. chezmoi hands the current file on stdin; the
 # managed keys below are merged over it and everything else is kept. Keys
-# are replaced whole except deny lists, which keep local restrictions too
-# while removing managed paths for the other OS and those listed in
-# agents.retired_deny_paths: a path only dropped from deny_paths would stay,
-# since nothing tells it apart from a local restriction.
+# are replaced whole, so a nested key dropped from this list (an env
+# variable) leaves the file on the next apply. Two exceptions:
+# permissions.allow stays local, and the deny lists keep local
+# restrictions too while removing managed paths for the other OS and those
+# listed in agents.retired_deny_paths: a path only dropped from deny_paths
+# would stay, since nothing tells it apart from a local restriction.
+# Anything else Claude Code writes inside a managed key (a plugin toggled
+# in /plugin lands in enabledPlugins) is gone on the next apply unless it
+# is added here; and a whole top-level key dropped from this list stays in
+# the file, like a /config choice, until it is deleted once by hand.
 #
 # ssh to the homelab docker host ([data.homelab] deploy_host in the private
 # toml) runs outside the sandbox: plain ssh cannot pass the sandbox proxy.
@@ -47,7 +53,8 @@
 {{- $sshCommands = list (printf "ssh %s *" .) }}
 {{- $sshRules = list (printf "Bash(ssh %s *)" .) }}
 {{- end }}
-jq -n '[inputs] | (.[0] // {}) as $current | $current * $managed |
+jq -n '[inputs] | (.[0] // {}) as $current | $current + $managed |
+    (if $current.permissions.allow then .permissions.allow = $current.permissions.allow else . end) |
     .permissions.deny = ((($current.permissions.deny // []) + $managed.permissions.deny | unique) - $otherRules) |
     .sandbox.filesystem.denyRead = ((($current.sandbox.filesystem.denyRead // []) + $managed.sandbox.filesystem.denyRead | unique) - $otherPaths) |
     .sandbox.filesystem.denyWrite = ((($current.sandbox.filesystem.denyWrite // []) + $managed.sandbox.filesystem.denyWrite | unique) - $otherPaths)' \
@@ -56,7 +63,6 @@ jq -n '[inputs] | (.[0] // {}) as $current | $current * $managed |
     --argjson managed "$(cat <<'JSON'
 {
   "env": {
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "DISABLE_TELEMETRY": "1",
     "DISABLE_ERROR_REPORTING": "1",
     "DISABLE_FEEDBACK_COMMAND": "1",

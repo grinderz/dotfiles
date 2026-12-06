@@ -351,6 +351,7 @@ extends = ":read-only"
         script = self.claude_script()
         fixture = {
             'model': 'local-model',
+            'env': {'NO_LONGER_MANAGED': '1'},
             'permissions': {'allow': ['Bash(make test)'], 'deny': ['Read(~/secret/**)']},
             'sandbox': {
                 'enabled': False, 'excludedCommands': ['python3'],
@@ -362,6 +363,7 @@ extends = ":read-only"
         data = json.loads(first)
         self.assertEqual(data, json.loads(second))
         self.assertEqual(data['model'], 'local-model')
+        self.assertNotIn('NO_LONGER_MANAGED', data['env'])
         self.assertEqual(data['permissions']['allow'], fixture['permissions']['allow'])
         self.assertIn('Read(~/secret/**)', data['permissions']['deny'])
         sandbox = data['sandbox']
