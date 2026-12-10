@@ -81,7 +81,10 @@ google.com. Per-host data:
 name = "rtr2-example"
 ssh = "rtr2-example"                 # what ssh accepts (default: name)
 deploy = "etc/sysctl.d/*@keep patch-fw4-offload.sh@boot@keep"   # openwrt-files map
-adblock = { allow = ["example.org"] }   # allowlist; absent = no adblock deploy
+[data.openwrt_hosts.adblock]         # absent = no adblock deploy; keep it last in the entry
+allow = [
+    "example.org",
+]
 ```
 
 To run deploys on a managed host locally (no ssh), its own

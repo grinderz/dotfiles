@@ -5,6 +5,10 @@
 davmail.server=true
 davmail.mode=EWS
 davmail.url={{ .mail.davmail_url }}
+{{- /* Optional SHA-1 fingerprints keyed by Exchange hostname in [data.mail.davmail_certificate_hashes]. */}}
+{{- with get (get .mail "davmail_certificate_hashes" | default dict) ((urlParse .mail.davmail_url).hostname | lower) }}
+davmail.server.certificate.hash={{ . }}
+{{- end }}
 davmail.bindAddress=127.0.0.1
 davmail.allowRemote=false
 davmail.imapPort=1143
