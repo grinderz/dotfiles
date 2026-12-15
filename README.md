@@ -1037,11 +1037,13 @@ creates), so the trust is in the release page alone. A new machine
 installs the first bundle by hand (`sudo flatpak install FILE.flatpak`,
 the file via `flatpak-bundle-update URL`), the conf covers the updates.
 
-### Browser for links from AyuGram (Linux/Sway)
+### Browser for links from AyuGram and Obsidian (Linux/Sway)
 
 HTTP and HTTPS in `mimeapps.list` go through `browser-dispatch`: Brave
-when the focused Sway window has app ID `com.ayugram.desktop`, Helium
-otherwise (also when Sway cannot be queried). AyuGram is a Flatpak;
+when the focused Sway window has app ID `com.ayugram.desktop` or
+`md.obsidian.Obsidian`, Helium otherwise (also when Sway cannot be
+queried). Obsidian is the native package and reaches the dispatcher
+through `xdg-open`, so no plugin is needed. AyuGram is a Flatpak;
 the OpenURI portal launches the browser without passing along the
 source app, and its HTTP(S) handling prefers the system default over
 the per-app choice in `desktop-used-apps`. The dispatcher therefore

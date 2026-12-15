@@ -1,8 +1,8 @@
 #!/bin/sh
 # Default HTTP(S) handler on Linux/Sway. Flatpak's OpenURI portal does
 # not pass the source app to the browser, so use the focused window as
-# a best effort: AyuGram -> Brave, everything else -> Helium. Switching
-# focus before this runs can change the result.
+# a best effort: AyuGram and Obsidian -> Brave, everything else ->
+# Helium. Switching focus before this runs can change the result.
 set -eu
 
 [ "$#" -gt 0 ] || exit 0
@@ -13,7 +13,9 @@ if [ -n "${SWAYSOCK:-}" ]; then
         jq -r '.. | objects | select(.focused? == true) | .app_id // empty' 2>/dev/null) || focused_app=
 fi
 
-if [ "$focused_app" = com.ayugram.desktop ]; then
+case "$focused_app" in
+com.ayugram.desktop | md.obsidian.Obsidian)
     exec brave -- "$@"
-fi
+    ;;
+esac
 exec helium-browser -- "$@"
