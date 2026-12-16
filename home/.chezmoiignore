@@ -92,6 +92,7 @@ Library
 .local/bin/mail-addr
 .local/bin/mail-notify
 .local/bin/mail-status
+.local/bin/mail-sync
 .local/bin/scratch-term
 .local/bin/screen-record
 .local/bin/smart-screenshot
@@ -176,6 +177,7 @@ Library
 
 # mail stack renders only when accounts are defined in the private toml
 {{ if not (hasKey . "mail") }}
+.local/bin/mail-sync
 .config/aerc
 .config/isyncrc
 .config/notmuch

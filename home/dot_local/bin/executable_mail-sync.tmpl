@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Each name is a channel or, for Gmail, a group covering all its labels.
+# Isolate opted-in accounts so their network errors cannot hide a failure
+# in a different account. Keep the usual -a invocation when none opt in.
+set -u
+required=()
+tolerant=()
+{{- range .mail.accounts }}
+{{ if get . "mbsync_ignore_network_errors" }}tolerant{{ else }}required{{ end }}+=({{ .name | shellQuote }})
+{{- end }}
+if (( ${#tolerant[@]} == 0 )); then
+    required=(-a)
+fi
+
+sync_tolerant() {
+    local account=$1 output status
+    output=$(LC_MESSAGES=C mbsync -q "$account" 2>&1)
+    status=$?
+    if [[ -n "$output" ]]; then
+        printf 'mbsync (%s): %s\n' "$account" "$output" >&2
+    fi
+    if (( status != 1 )) || [[ -z "$output" ]]; then
+        return "$status"
+    fi
+
+    # DavMail's loopback login warning can precede a timeout. Require at
+    # least one network error and reject any other diagnostic.
+    awk '
+        $0 == "*** IMAP Warning *** Password is being sent in the clear" { warnings++; next }
+        /^IMAP error: unexpected BYE response: \[NetworkDown\]/ { next }
+        /^IMAP error: unexpected EOF from / { next }
+        /^Error: Cannot resolve server .*: (Temporary failure in name resolution|timeout\.)$/ { next }
+        /^Cannot connect to .*: (Connection refused|Connection timed out|Network is unreachable|No route to host)$/ { next }
+        /^Socket error on .*: timeout\.$/ { next }
+        /^Socket error from .*: (Connection reset by peer|Broken pipe)$/ { next }
+        /^Socket error: secure .*:unexpected eof while reading$/ { next }
+        { exit 1 }
+        END { if (NR == warnings) exit 1 }
+    ' <<< "$output"
+}
+
+# A second handshake can fail during the same outage, so wait longer
+# before the third attempt. The timer checks skipped accounts again.
+for delay in 0 30 90; do
+    if (( delay )); then
+        sleep "$delay"
+    fi
+    result=0
+    if (( ${#required[@]} )); then
+        mbsync "${required[@]}" || result=$?
+    fi
+    for account in "${tolerant[@]}"; do
+        sync_tolerant "$account" || result=$?
+    done
+    (( result == 0 )) && exit 0
+done
+exit "$result"
