@@ -9,6 +9,7 @@
 @define-color fg_dim #{{ .theme.fg_dim }};
 @define-color focused #{{ .theme.focused }};
 @define-color border #{{ .theme.border }};
+@define-color accent #{{ .theme.accent }};
 @define-color info #{{ .theme.info }};
 @define-color warning #{{ .theme.warning }};
 @define-color critical #{{ .theme.critical }};
@@ -347,6 +348,10 @@ label:focus {
 /* drawers (devices, toggles): children slide out of the handle on hover */
 .drawer-child {
     background-color: rgba(0, 0, 0, 0.2);
+}
+
+#custom-agents.ok {
+    color: @accent;
 }
 
 /* an MCP server left behind by a session that is gone */

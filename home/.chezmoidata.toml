@@ -41,6 +41,7 @@ fg = "c0caf5"
 fg_dim = "a9b1d6"    # muted: paused, no data, calendar week numbers
 focused = "3d59a1"   # the active workspace / button
 border = "7aa2f7"
+accent = "bb9af7"    # agent process count
 info = "7dcfff"      # in progress: running pipeline, usb plugged
 warning = "e0af68"
 critical = "f7768e"
