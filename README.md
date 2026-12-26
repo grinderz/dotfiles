@@ -1,91 +1,44 @@
 # dotfiles
 
-Personal machine configuration. Successor to `desktop-playbook` (archived, Ansible).
+Configuration for Arch Linux and macOS workstations.
 
-Two tools, split by scope:
+* **chezmoi** renders user configuration from `home/`. Templates select
+  platform and host settings with `.chezmoi.os` and `.chezmoi.hostname`.
+* **pyinfra** configures system files and services from `infra/` locally
+  or over SSH. Install the packages for each deploy first. The `pacman`
+  deploy configures the package manager.
 
-* **chezmoi** (`home/`) — user dotfiles: fish, ssh client, git, gpg, etc.
-  Templates use `.chezmoi.os` / `.chezmoi.hostname` instead of Ansible facts.
-* **pyinfra** (`infra/`) — system state: packages, `/etc`, services.
-  Agentless over ssh, jinja2 templates carried over from the old roles.
+For a new system, start with the [installation guide](install/README.md)
+and [workstation bootstrap](#bootstrap-of-a-new-machine).
 
 ## Usage
+
+Run `make` or `make help` to list the available targets. Use `make lint.shellcheck`
+to run ShellCheck on its own.
 
 ```sh
 # dotfiles
 make dotfiles.status                                # what differs, one line per file
-make dotfiles.diff                                  # preview, never changes anything
+make dotfiles.diff                                  # preview changes without applying them
+make dotfiles.apply args="--dry-run --verbose"      # show the planned changes without applying them
 make dotfiles.apply                                 # reloads sway/waybar/mako (AeroSpace/sketchybar) only when their configs changed
+make dotfiles.verify                                # exit nonzero for file changes or pending scripts
 make dotfiles.add/.config/foo/bar.conf              # adopt a file, path relative to $HOME
 make dotfiles.merge/.config/foo/bar.conf            # three-way merge an edited file back
 make dotfiles.merge-all                             # same, for everything that differs
 
 # system, single host/group + single deploy; --diff is always on
 make infra.local.linux.local deploy=pacman args="--dry"   # on the machine itself, no ssh
-make infra.linux.<host-or-group> deploy=systemd           # remote over ssh
-make infra.openwrt.<host> deploy=openwrt-adblock          # OpenWrt host, inventory from [[data.openwrt_hosts]]
+make infra.linux.example-host deploy=systemd args="--dry" # replace example-host with an inventory limit
 ```
 
-`--limit` value (the last target component) is a host name or an inventory
-group. Remote sudo: pyinfra prompts for the password interactively.
+`make dotfiles.%` forwards the verb and lowercase `args` to chezmoi.
+For example, `make dotfiles.status args="$HOME/.config/fish"` limits the
+output to Fish settings. Use `status` to list affected paths.
+Keep full diffs and verbose previews private. They can include rendered secrets.
 
-### OpenWrt hosts
-
-`infra/openwrt.py` builds the `openwrt` group from `[[data.openwrt_hosts]]`,
-the same table the openwrt-scripts configs render from (`--limit` takes the
-host's `ssh` name, `name` when there is none). The devices run dropbear
-without sftp-server and busybox without `stat`/`sha1sum`, so
-`group_data/openwrt.py` switches paramiko to the legacy scp protocol
-(dropbear's own `scp -t`), the File fact falls back to `ls -ld` by itself,
-and a deploy that uploads files installs `coreutils-sha1sum` first,
-otherwise every run would re-upload. Same key (`PYINFRA_SSH_KEY`) and
-throwaway-agent wrapper as `infra.linux.*`, touch the YubiKey when it blinks.
-
-`openwrt-files` ships the device files under `infra/files/openwrt/`
-(patches, hotplug hooks, modem scripts, sysctl, nftables): the host's
-`deploy` map in `[[data.openwrt_hosts]]` names them, one entry per pattern
-(`<file|glob>[:mode[:user[:group]]][@boot][@keep]`, the format of the
-retired deploy.sh of openwrt-scripts plus owners as in chown, globs
-relative to `files/openwrt/`), top-level files land in `/usr/bin`,
-subdirectories mirror the device root, `@boot`
-registers the file in `/etc/rc.local` before the final `exit 0`, `@keep` in
-`/etc/sysupgrade.conf`. Whole private files, never in a repo (wireless
-configs, VPN profiles, certificates), come from
-`~/sync/dotfiles/openwrt-hosts/<host>/` and mirror the device root with
-`@keep` implied. A changed `/etc/sysctl.d/*` file is applied with
-`/etc/init.d/sysctl restart`, nothing else is restarted.
-
-`openwrt-adblock` ships `/etc/adblock/adblock.custom.feeds` and renders
-`/etc/adblock/adblock.allowlist` from the host's `adblock.allow` list, adds
-both to `/etc/sysupgrade.conf` and reloads adblock when a file changed (a
-changed feed file also drops `/tmp/adblock-backup`, adblock's ETag cache).
-Hosts without an `adblock` table are skipped. adblock reads the custom
-feed file *instead of* its default list, so the file carries the whole
-default list plus the extra feeds: `make openwrt.adblock-feeds` downloads
-the default `adblock.feeds` of a packages branch from git.openwrt.org
-(`ADBLOCK_BRANCH`, default `openwrt-25.12`), merges
-`infra/scripts/adblock.extra.feeds` (the RU lists missing upstream) on top
-and writes `infra/files/openwrt/etc/adblock/adblock.custom.feeds`; both
-inputs are checked against the adblock 4.5.x rule grammar
-(`feed <prefix> <column> [separator]`), since adblock drops feeds with an
-unknown rule format silently and the only symptom is `blocked_domains : 0`.
-Re-run it after every adblock upgrade on the devices; `make lint` fails when
-the shipped file no longer matches the overlay. The ABP lists in the overlay
-use a stricter separator than upstream's `feed || 3 [|^]`, which takes
-everything between `||` and the first `^` and turns a path rule such as
-`||google.com^*/fastbutton?$third-party` into a block of the whole
-google.com. Per-host data:
-
-```toml
-[[data.openwrt_hosts]]
-name = "rtr2-example"
-ssh = "rtr2-example"                 # what ssh accepts (default: name)
-deploy = "etc/sysctl.d/*@keep patch-fw4-offload.sh@boot@keep"   # openwrt-files map
-[data.openwrt_hosts.adblock]         # absent = no adblock deploy; keep it last in the entry
-allow = [
-    "example.org",
-]
-```
+For pyinfra, the last target component selects a host or inventory group via
+`--limit`. Pyinfra prompts for remote sudo interactively.
 
 To run deploys on a managed host locally (no ssh), its own
 `~/.config/chezmoi/chezmoi.toml` declares the same host as `@local` —
@@ -112,60 +65,61 @@ Makefile: the machine's personal key, `personal_key` / `personal_key_by_host`
 below, through `.chezmoitemplates/personal-key`). Requires pyinfra >= 3.10
 (agent-held sk keys, PR 1858).
 
-Connections are multiplexed (`ControlMaster auto`, `ControlPersist 10m`):
-the FIDO signature costs seconds with several tokens plugged in, a reused
-socket costs nothing — measured 3.5-6 s per fresh connection against 37 ms
-over an open one. `ssh -O exit <host>` drops a master that outlived its
-network.
+SSH reuses authenticated connections with `ControlMaster auto` and
+`ControlPersist 10m`. In one test with several FIDO tokens plugged in, a
+fresh connection took 3.5–6 seconds and a reused connection took 37 ms.
+After switching networks, check the existing socket with `ssh -O check HOST`
+and drop a stale one with `ssh -O exit HOST`.
 
-Commits are signed with ssh keys (`gpg.format = ssh`), and every machine
-has its own YubiKey, so it signs and talks to the forges with its own
-key. The private chezmoi.toml is identical everywhere, so the machine is
-picked inside the templates: `personal_key` is the default and
-`personal_key_by_host` overrides it per hostname,
+Git uses SSH signatures (`gpg.format = ssh`). Set the default key and
+optional per-host overrides in the shared private TOML.
 
 ```toml
-personal_key = "~/.ssh/id_ed25519_sk_rk_personal-sa"
+[data.personal]
+personal_key = "~/.ssh/id_ed25519_sk_rk_personal"
 personal_key_by_host = { "<hostname>" = "~/.ssh/id_ed25519_sk_rk_personal-<machine>" }
 ```
 
-The hostname is `.chezmoi.hostname`, the kernel one. On the mac that
-follows the DHCP lease unless `HostName` is pinned — the router once
-renamed the lease and every per-host map missed — so set it once:
-`sudo scutil --set HostName lpt1` (ComputerName and
-LocalHostName are separate and can stay as they are).
+The lookup uses `.chezmoi.hostname`. Check it from the checkout with
+`chezmoi --source "$PWD/home" execute-template '{{ .chezmoi.hostname }}'`.
+On macOS, DHCP can change the hostname when `HostName` is unset.
+If needed, set a stable name with `sudo scutil --set HostName example-mac`,
+substituting the hostname used in the map. `ComputerName` and
+`LocalHostName` are independent.
 
-which `config.personal.inc.tmpl` uses for `user.signingKey` and
-`.ssh/config` for every `IdentityFile` — the forges, the home LAN and the
-VPS alike — one key per machine,
-no "device not found" from a token that is somewhere else. Taking a new
-machine in: generate its key (`ssh-keygen -t ed25519-sk -O resident -O
-application=ssh:personal-<machine> -f ~/.ssh/id_ed25519_sk_rk_personal-<machine>`),
-upload the public key to GitHub and GitLab — as an authentication key and
-again as a *signing* key, they are separate there — add the line to
-`allowed_signers` below, and the hostname to the map.
-
-The list of keys allowed to verify signatures is shared instead:
-`~/.ssh/allowed_signers` is a symlink into the shared syncthing folder
-(see above), so a key added on one machine reaches the others.
-Every key of an identity goes in under the same principal — that is what
-makes a commit signed on one machine verify on another; a retired key
-keeps its line plus `valid-before="<yyyymmdd>"`, which git checks against
-the commit date, so old history still verifies while the key can no
-longer sign anything new. Each key also has to be uploaded to
-GitHub/GitLab as a *signing* key, separate from an authentication key.
-Without the syncthing folder the symlink dangles and verification stops
-working, signing does not.
-
-With two CCID YubiKeys plugged in, scdaemon can settle on the one without
-OpenPGP keys (`gpg --card-status` then shows `[none]` for every key) and
-every card operation has to switch cards first. Point it at the right one
-without unplugging anything:
+The selected key supplies `user.signingKey` in `config.personal.inc.tmpl`
+and `IdentityFile` for the corresponding SSH hosts. To use an existing
+resident credential, run `ssh-keygen -K` in an empty private directory
+and verify the public key fingerprint before installing the files.
+For a new credential, choose a unique machine label and an unused path.
 
 ```sh
-gpg --card-status                 # Serial number of the card it talks to
-gpg-connect-agent 'scd serialno --demand=D27600012401000000060000000000000' \
-                  'scd learn --force' /bye     # ...0006 + serial + 0000
+machine=example-mac
+ssh-keygen -t ed25519-sk -O resident -O "application=ssh:personal-$machine" \
+    -f "$HOME/.ssh/id_ed25519_sk_rk_personal-$machine"
+```
+
+Register the public key with each forge for both authentication and
+signing. Add the key to `ssh/allowed_signers` in the shared folder and
+use the same principal for every key of the identity. Review the
+fingerprint before sharing this change. A retired key can keep its line
+with `valid-before="YYYYMMDD"` so Git can still verify older commits.
+
+After applying, check `git config --get user.signingKey` and run
+`git verify-commit HEAD` in a checkout with a known signed tip.
+`~/.ssh/allowed_signers` links into the shared folder. If its target is
+missing, local signature verification fails even when signing works.
+
+If `gpg --card-status` shows `[none]` for every key with two CCID
+tokens connected, check which card scdaemon selected. To identify the
+intended card, connect that token alone, run `gpg --card-status`, and
+check its key fingerprints. Note the full OpenPGP application ID locally.
+Reconnect both tokens and use that ID to select the card.
+
+```sh
+# Substitute the intended card's full OpenPGP application ID.
+gpg-connect-agent 'scd serialno --demand=APPLICATION_ID' \
+                  'scd learn --force' /bye
 ```
 
 If a prompt cannot be shown at all (`ssh sign request failed: No such file
@@ -175,10 +129,9 @@ terminal (fish runs `updatestartuptty`) keeps it that way.
 
 ## Shared state (syncthing folder `dotfiles`)
 
-What is neither public enough for this repo nor secret enough for pass,
-but has to be the same on every machine, lives in the syncthing folder
-`dotfiles` (`~/sync/dotfiles`, shared with every device), and chezmoi
-only puts symlinks in place:
+Share the `dotfiles` folder (`~/sync/dotfiles`) only with trusted devices.
+It contains private template data and trust settings. Keep secrets in the
+password store. Chezmoi manages the links to the following paths.
 
 | path | what |
 |---|---|
@@ -187,18 +140,57 @@ only puts symlinks in place:
 | `yubico/u2f_keys`, `u2f_keys_bio` | pam_u2f registrations for sudo and swaylock |
 | `wallpapers/` | the set `sync-brave-wallpapers` fills (`-n` lists what it would copy) and sway, `lock` and the macOS autostart pick from |
 | `claude/` | Claude Code auto memory of every synced checkout, work and personal (see the claude wrapper) and `claude/CLAUDE.md`, the global instructions linked as `~/.claude/CLAUDE.md`; the session transcripts live apart, in the `ai` folder below |
-| `openwrt-feed-builder/config.yaml` | the feed's source list, linked as `~/.config/openwrt-feed-builder/config.yaml`; it changes with every release and is edited in place, the deploy hosts next to it (`config.mk`) still render from the private toml |
-| `openwrt-buildroot/config.mk`, `asu.toml` | the buildroot host config (deploy host, asu proxy URL, release/target selection) and the asu server config, linked as `~/.config/openwrt-buildroot/*`; both change with every release and are edited in place, the repo Makefile copies them into the checkout |
 
-`ssh/known_hosts` was shared this way until 2026-10-22 and is not any
-more: ssh rewrites the file through a temporary file and a rename when
-`UpdateHostKeys` learns a host's other keys, which turns the symlink into
-a plain copy on every such login.
+**Upgrading an existing workstation.** Server and router profiles now
+have their own sources. A clean `make dotfiles.verify` says nothing about
+files that dotfiles no longer manages. Keep a private copy of the old
+settings until you have compared the new files, permissions and symlink
+targets on each workstation.
 
-The folder `work` (`~/sync/work`, the two laptops and the backup host)
-carries what is work-specific the same way: `repo-tools/` holds the real
-repo-tools configs with `config.yaml` a symlink to the current release
-one, linked as `~/.config/repo-tools` so `rt` finds it from anywhere.
+* In the `homelab` README, follow *Migrating an existing workstation*.
+  Keep `url` under `[data.notify]` here for the desktop client. To keep
+  the Claude SSH prompt, set `ssh_host` under `[data.agents]` to the SSH
+  alias previously used as `homelab.deploy_host`. After rotating a server
+  password, use the homelab profile commands for the affected host.
+  `pass-rotate` no longer inspects server settings. Retire only obsolete
+  unscoped copies under `~/.config/homelab/`. Keep the new `hosts/` tree.
+* In the `openwrt-infra` README, follow *Switching existing clients*.
+  Check scheduled jobs and backup destinations before
+  retiring old profiles in `~/.config/openwrt-scripts/`. Check the build
+  and VPN tools separately as described below.
+
+OpenWrt settings use a separate Syncthing folder, `~/sync/openwrt/`,
+shared only with trusted devices. Each project reads its own configuration.
+For router administration, edit `infra/chezmoi.toml` there. In the
+`openwrt-infra` checkout on each workstation, preview with `make config.status`,
+then run `make config.apply` and `make config.verify`. These targets use
+a separate chezmoi source and ignore `args`, including `--dry-run`.
+The build tools and VPN client can use their synced settings without
+applying dotfiles. Before switching, inspect existing files and symlink
+targets, preserve their contents and check that synchronization is complete.
+Link each XDG directory to its own private directory under `~/sync/openwrt/`.
+The XDG base is `$XDG_CONFIG_HOME`, defaulting to `~/.config`.
+
+| XDG directory | Synced directory | Files |
+|---|---|---|
+| `openwrt-buildroot` | `buildroot/` | `config.mk`, `asu.toml` |
+| `openwrt-feed-builder` | `feed-builder/` | `config.mk`, `config.yaml` |
+| `openwrt-openconnect` | `openconnect/` | `vpn.conf` |
+
+Carry over `DEPLOY_DEST` and any `PUBLISH_DEST` to the corresponding
+`config.mk`. A `vpn.conf` beside the VPN scripts overrides the XDG file.
+Keep passwords in the password manager and signing keys and VPN sessions
+outside the synced folder. The desktop OpenConnect deploy still reads
+`openconnect_profiles` from `[data.work]`.
+
+Keep `~/.ssh/known_hosts` local. Sharing stopped on 2026-10-22.
+When `UpdateHostKeys` learns additional
+host keys, OpenSSH can atomically replace a symlink with a plain file.
+
+For repo-tools, the template links `~/.config/repo-tools` to
+`~/sync/work/repo-tools`. Keep release profiles outside this checkout.
+A relative `config.yaml` symlink can select a release profile in the same
+directory. Check the target after synchronization.
 
 User units under `.config/systemd/user` are enabled by apply itself:
 `.chezmoiscripts/run_onchange_after_systemd-user.sh` reloads the user
@@ -208,8 +200,10 @@ that carries an `[Install]` section — the timers, `davmail`,
 `evolution-alarm-notify`) are started by their timer or by
 `sway-session.target` and are left alone, and a session without a user
 bus (plain ssh, no lingering) skips the script instead of failing the
-apply. pyinfra stays out of this: it runs as root over ssh and owns
-system state, `/etc` and system services.
+apply. The Linux `systemd` deploy also enables selected user timers and
+services and removes the old calendar autostart link when calendars are
+configured. Run that deploy after applying the user files, with access
+to the target user's systemd bus.
 
 `agent-bash-guard` is a `PreToolUse` hook (registered in the merged
 `~/.claude/settings.json` and `~/.codex/hooks.json`): it denies a Bash call that pipes a download
@@ -228,6 +222,22 @@ Codex uses the `dotfiles` permission profile. Both merges preserve local
 deny rules. To lift a restriction, move the path from the OS lists to
 `retired_deny_paths` under `[data.agents]` and run `chezmoi apply`.
 Telemetry, error reporting and feedback prompts are off in both.
+
+Claude prompts before running `go test ...` outside the sandbox. Plain
+SSH cannot use the sandbox proxy. To request the same prompt for
+`ssh build-host ...`, set `ssh_host = "build-host"` under `[data.agents]`.
+Use one literal host or SSH alias. Set its user and port in the SSH
+config. Omit the key to remove the managed SSH exception.
+
+The Codex `claude-handoff` skill uses `/tmp/agent` for local exchanges.
+Pass the task path once to an open Claude Code session. The managed
+[file permissions](https://code.claude.com/docs/en/permissions) allow Claude
+to read and write files under that directory, including subdirectories.
+A sandbox `allowWrite` entry lets Bash commands publish reports there too.
+On macOS both also cover the resolved path `/private/tmp/agent`.
+The merge keeps local allow rules and local `allowWrite` entries. It grants
+no write access elsewhere and no extra shell access. If a session opened
+before `chezmoi apply` still cannot write there, start a new one.
 
 Codex receives the corresponding Claude defaults through a merged
 `~/.codex/config.toml`: high reasoning effort, `on-request` approval with
@@ -301,36 +311,30 @@ taskwarrior-tui has the same switch behind its context menu. With no
 context on nothing stamps a project, so `default.project=personal` catches
 what is added then; a context's `write` filter overrides it.
 
-Machine differences stay in the templates (`.chezmoi.os`, and maps keyed
-by `.chezmoi.hostname` such as `personal_key_by_host`), not in
-separate copies of the file. Editing the same key on two machines while
-one of them is offline leaves a syncthing conflict copy to merge by hand,
-which is the price for not copying anything.
-
-Bootstrapping a machine therefore starts with syncthing: install it,
-accept the folder, and only then `chezmoi init`, since the config it
-reads is a symlink into that folder.
+Keep platform differences in the templates and host-specific values in
+maps such as `personal_key_by_host`. If concurrent edits create Syncthing
+conflicts, preserve both copies and merge them locally before applying
+changes. On a new machine, [restore the private TOML](#bootstrap-of-a-new-machine)
+before running any target that reads it.
 
 ### Session transcripts (syncthing folder `ai`)
 
 Transcripts are a different kind of data than the memory beside them:
 tens of MB each, and a full record of the session — whole file contents,
 command output, whatever was pasted. They get their own folder,
-`~/sync/ai` (`claude/<project>/<session>.jsonl`), shared with the two
-desktops only, so `claude --resume` finds yesterday's session on either
-of them while the backup machines never see it. The `memory` symlink
+`~/sync/ai` (`claude/<project>/<session>.jsonl`), shared only with
+selected workstations so `claude --resume` can pick up a session on another
+machine. Keep backup hosts out of this folder. The `memory` symlink
 inside each project points back into the `dotfiles` folder and is made
 per machine by the wrapper, so syncthing ignores it.
 
-File versioning is off for this folder on both desktops, unlike the
-other folders (`syncthing cli config folders ai versioning type set ""`
-on each; syncthing's config is not in chezmoi). A transcript only ever
-grows, so each version syncthing kept in `.stversions` was an earlier
-prefix of the same file, tens of MB a copy and five copies a session,
-written every time the other machine sent a longer one — and every copy
-went into the btrbk snapshots of `@home` here and into Time Machine on
-the mac. It also kept a session the other machine had pruned for up to a
-year. The backups are the history.
+The suggested setup disables file versioning for this folder. Growing
+transcripts can leave many large, nearly identical copies in
+`.stversions` and in filesystem backups. Versioning also retains deleted
+sessions. Review the retention and recovery requirements first. To disable
+versioning, run `syncthing cli config folders ai versioning type set ""` on
+each participating device, replacing `ai` if the folder ID differs.
+Syncthing settings are local to each device.
 
 `claude-prune-sessions` and `codex-prune-sessions` open an fzf picker of
 all matching sessions, largest first, with project, last modification,
@@ -451,10 +455,12 @@ two writers to the same JSONL. Independent sessions have separate files.
 Archiving/deletion moves or removes shared transcripts too; local indexes
 on the other machine can temporarily retain stale entries.
 
-Transfer and recall were checked with Codex CLI 0.166.0 on Linux and macOS,
-including a return to a profile with older local databases. That test used
-a short text conversation; attachments and compacted histories have not
-been checked. Use `codex-prune-sessions` to select Codex transcripts to remove.
+The Codex CLI 0.166.0 migration test covered transfer and recall of a short
+text conversation on Linux and macOS, including a return to a profile with
+older local databases. It did not cover attachments or compacted histories.
+When verifying a migration, try a short conversation on each machine and
+check those cases separately. Use `codex-prune-sessions` to select Codex
+transcripts to remove.
 
 ## Private data
 
@@ -465,23 +471,35 @@ repo. Templates guard on machine-local data from
 ```toml
 [data.agents]
 retired_deny_paths = []
+# ssh_host = "build-host"           # optional Claude SSH exception
 
 [data.agents.deny_paths]
 linux = ["~/example-private"]
 darwin = ["~/example-private"]
 
 [data.work]
-name = "..."
-email = "..."
-git_signing_key = "~/.ssh/..."     # work signs with its own YubiKey
-git_includes = """..."""           # verbatim [includeIf] git config blocks
-okd_url = "..."
-jira_pass = "..."                  # work pass entry with the Jira PAT (jira-status)
+name = "Example User"
+email = "user@work.example.org"
+hosts = []
+git_signing_key = "~/.ssh/work"
+git_includes = """
+[includeIf "gitdir:~/src/work/"]
+    path = config.work.inc
+"""
+okd_url = "https://console.example.org"
+okd_user = "example"
+okd_api_url = "https://api.example.org"
+okd_pass_path = "work/okd"
+jira_pass = "work/jira"             # password store entry for the Jira PAT
+docker_registry = "registry.example.org"
 
 [data.personal]
-name = "..."
-email = "..."
-personal_key = "~/.ssh/..."
+name = "Example User"
+email = "user@example.org"
+aur_email = "aur@example.org"
+personal_key = "~/.ssh/personal"
+git_hosts = []
+git_remotes = ["git@github.com:example/**"]
 # Fish and makepkg look for aur and aur-pub beside the dotfiles checkout.
 # aur_repo_parent = "/path/to/checkouts"  # override when they live elsewhere
 
@@ -491,30 +509,43 @@ personal_key = "~/.ssh/..."
 # are collected into one block that hands them personal_key, so the
 # per-host blocks carry only what differs from the ssh defaults.
 [[data.personal.hosts]]
-name = "srv1-example"       # the only required field
-hostname = "10.0.0.9"       # default: name
+name = "router-example"     # the only required field
+hostname = "192.0.2.1"      # default to name
 user = "admin"              # default: root
 port = 2222                 # default: 22
-key = false                 # false drops pubkey auth, a path pins another key
-agent = true                # adds IdentityAgent SSH_AUTH_SOCK
-extra = ["KexAlgorithms ..."]   # copied verbatim into the block
+# Omit key to use personal_key. Set key = false to disable public key auth.
+# key = "~/.ssh/router"     # pin another key
+# agent = true              # use SSH_AUTH_SOCK with that explicit key
+extra = ["ConnectTimeout 10"]  # copied verbatim into the block
 
 [data.desktop]
 wallpaper_dir = "~/pictures/wallpapers/brave"   # sway bg, swaylock bg, sync script
-latitude = "51.48"                              # wlsunset night light
-longitude = "-0.01"
-output_left = "Make Model Serial"               # kanshi profile + sway workspace pins
-output_right = "Make Model Serial"
-traffic_url = "https://..."                     # regional traffic XML feed, waybar module
-traffic_map_url = "https://..."                 # map page opened on click
+latitude = "0.00"                               # replace both coordinates for wlsunset
+longitude = "0.00"
+# Use "make model serial" from swaymsg -t get_outputs for kanshi and Sway.
+output_left = "Dell Model SerialLeft"
+output_right = "Dell Model SerialRight"
+output_samsung = "Samsung SA300 SerialExternal"  # single external display
+traffic_url = "https://example.org/traffic.xml"  # regional traffic XML feed, waybar module
+traffic_map_url = "https://example.org/map"      # map page opened on click
+
+[data.idle]  # Sway, in minutes
+lock_minutes = 5
+screens_off_minutes = 10
+suspend_minutes = 30
+
+# To enable the desktop notify client, set the Apprise endpoint.
+# [data.notify]
+# url = "https://notify.example.org/notify/example"
 
 [data.jetbrains]                                # see JetBrains vmoptions
 options = ["-XX:MaxRAMPercentage=50"]           # verbatim vmoptions lines
 ```
 
-Machines without a table simply render without those sections
-(`{{ if hasKey . "work" }}`); `.config/git/config.work.inc` is not even
-created (see `home/.chezmoiignore`).
+Keep the personal and desktop settings, plus idle timeouts on Linux.
+Use empty arrays for unused SSH host lists. The work table is optional.
+Without it chezmoi skips
+`.config/git/config.work.inc` (see `home/.chezmoiignore`).
 
 pyinfra reads the same file (`util.chezmoi_work_data`, `util.chezmoi_infra_hosts`):
 vpn profiles come from `[data.work]`, and real inventory hosts (names, disk
@@ -523,43 +554,97 @@ only `@local` and builds `--limit` groups from each entry's `group` key.
 
 ## Bootstrap of a new machine
 
-1. `pyinfra` deploys packages, services, sshd (installs chezmoi too)
-2. copy `~/.config/chezmoi/chezmoi.toml` (private data, kept out of the repo)
-3. `make dotfiles.apply` as the user
+1. Install the [platform prerequisites](#one-time-operations) and confirm
+   the hostname. Run the following commands as the target user from the
+   repository root. On macOS, use `gmake` if GNU Make is installed under
+   that name.
+2. On a minimal Arch installation, install Syncthing and pair this machine
+   with a device that has the shared folders. Let Syncthing finish receiving
+   the [shared state](#shared-state-syncthing-folder-dotfiles) and the
+   required password stores. For a new profile, prepare the
+   private TOML using the examples above. Review any existing local file
+   or broken link before proceeding. **Only for a missing config path**,
+   create the same link that chezmoi will manage.
+
+   ```sh
+   mkdir -p "$HOME/.config/chezmoi"
+   test -s "$HOME/sync/dotfiles/chezmoi/chezmoi.toml" &&
+     ln -s "$HOME/sync/dotfiles/chezmoi/chezmoi.toml" "$HOME/.config/chezmoi/chezmoi.toml"
+   ```
+
+3. Check access to any required password store and review the SSH key
+   selection. For `passp`, install `pass` and check the personal store in
+   `~/sync/pass`.
+   If Codex sync is enabled, [initialize its directories](#codex-sessions-in-the-same-ai-folder)
+   before the first apply, including on a machine without local sessions.
+4. Review the one-time requirements for each selected pyinfra deploy.
+   Preview it with `args="--dry"` as shown in [Usage](#usage), then run
+   without that argument when ready. Install packages before applying
+   user files. Defer deploys that require these files until after step 5.
+5. Check `make dotfiles.status`. Inspect differences locally since rendered
+   files can contain secrets. Run `make dotfiles.apply` interactively in
+   the target user's login session and check status again. On Linux,
+   check `systemctl --user --failed` and `systemctl --user list-timers --all`.
 
 ## Layout
 
 ```
 home/                  # chezmoi source dir
 infra/
-├── linux.py           # inventory per group; group name = file name
-├── openwrt.py         # hosts from [[data.openwrt_hosts]], group `openwrt`
-├── group_data/        # defaults per group (was roles/*/defaults)
-├── deploys/           # one file per former role; openwrt-*.py for the OpenWrt hosts
-├── files/openwrt/     # device files the openwrt-files deploy ships verbatim
-├── scripts/           # make-adblock-feeds.sh + adblock.extra.feeds, tests/
-├── templates/         # jinja2, reused from ansible almost verbatim
-└── util.py            # block_with_diff, sudoers_template (visudo-checked
-                       # staging install), chezmoi.toml readers
+├── linux.py           # Linux inventory
+├── macos.py           # macOS inventory
+├── group_data/        # defaults per group
+├── deploys/           # one file per system task
+├── templates/
+│   ├── etc/           # fixed destinations under /etc
+│   ├── usr/local/bin/ # fixed system scripts
+│   └── ...            # shared templates for variable destinations
+└── util.py            # file_paths, template_paths, block_with_diff,
+                       # sudoers_template (visudo-checked staging install),
+                       # chezmoi.toml readers
 ```
+
+Many Jinja2 templates come from the original Ansible roles with minimal
+changes. For a fixed destination, mirror its absolute path under
+`infra/templates/`. The Make targets run pyinfra from `infra/`.
+
+- `files.put` with `**file_paths('/etc/iwd/main.conf')` copies
+  `infra/templates/etc/iwd/main.conf` verbatim.
+- `files.template` with `**template_paths('/etc/docker/daemon.json')` renders
+  `infra/templates/etc/docker/daemon.json.j2`. For sudoers, pass the final
+  path to `sudoers_template` the same way so it can validate the staged
+  file with `visudo` before installation.
+
+Keep explicit `src` and `dest` for names or directories that depend on the
+host, profile or mount. For example, `network/unit.network.j2` supplies
+each configured systemd network file. OpenConnect, pacman hooks and
+Snapper also reuse templates this way. Deploys choose which files to
+install and set their modes. Adding a file to the tree alone has no effect.
+
+The offline deploy test in `make test` checks source paths for Linux and
+macOS and the sudoers staging commands using sample host data and mocked
+pyinfra operations.
 
 ## Lint, test, CI
 
-`make lint` runs shellcheck over the scripts in `home/dot_local/bin` and
-`install/` and `scripts/` (by shebang), over the OpenWrt device files and the feed
-generator (`-s sh`, the hotplug hooks carry no shebang), Ruff over all
-Python in the repository (including tests and extensionless scripts,
-detected by shebang)
-and the pre-commit hooks (generic checks plus gitleaks: the repo is public,
-a pasted secret must never reach the history) via `uvx pre-commit`.
-`make test` runs the feed generator against a fake upstream list, checks
-that the shipped feed file still carries every overlay entry, and runs
-the Python `unittest` suite in `tests/` against temporary session files.
-These tests need no network, real sessions, or additional Python packages.
-CI (`.github/workflows/ci.yml`) runs both on every push and pull
-request. Renovate updates the action, hook, Ruff, pre-commit and ShellCheck
-pins. For chezmoi it updates the CI version and the Linux amd64 archive's
-SHA-256 together.
+`make lint` runs ShellCheck on shell scripts in `home/dot_local/bin`,
+`install/` and `scripts/`, the Bats tests and the SketchyBar plugins.
+The plugins use a temporary copy of their environment rendered by chezmoi.
+`make lint.fish` checks each Fish file and both Linux and macOS template
+variants with synthetic settings and no shell startup files. Ruff checks
+Python files, including tests and scripts with a Python shebang. The
+pre-commit hooks run via `uvx pre-commit` and include Gitleaks.
+
+`make test` runs offline Bats and Python `unittest` suites in `tests/`.
+The bootstrap tests use chezmoi and jq to render the example profile for
+Linux and macOS in a temporary home. They check the result without applying
+it. `make test.bats` uses GNU coreutils and a simulated rsync to check
+copy verification, symlink handling and layout record failures.
+
+CI (`.github/workflows/ci.yml`) runs both on pull requests and pushes to
+`main`. Renovate updates actions, hooks, Ruff and pre-commit. For both
+ShellCheck and chezmoi it updates the version and the SHA-256 checksum
+of the Linux amd64 archive together.
 
 `make lint.ruff` uses the pinned Ruff version from the Makefile and
 automatically includes tracked and untracked, non-ignored Python scripts.
@@ -574,22 +659,49 @@ keeps explicit style/compatibility exceptions; its error checks remain on.
 
 Bootstrap, before the first deploy on a machine:
 
-* install tooling: `make setup.pyinfra` (needs `uv`), chezmoi (brew / pacman)
-* copy `~/.config/chezmoi/chezmoi.toml` (private data, kept out of the repo)
+* Use Python 3.14 or newer for the workstation scripts, tests and pyinfra.
+  Check `python3 --version` and the interpreter of any isolated tool.
+  CI tests the minimum supported Python version.
+* Install chezmoi with pacman on Arch Linux or Homebrew on macOS.
+* On Arch Linux, install [pyinfra from the AUR](https://aur.archlinux.org/packages/pyinfra).
+  The minimal package set includes Git and base-devel. Build the AUR
+  package with `makepkg` or set up an AUR helper first. The commands
+  `yay -S pyinfra` and `yay -Syu` assume yay is already installed. When
+  switching from uv, check `/usr/bin/pyinfra --version` before running
+  `uv tool uninstall pyinfra`. Use `type -a pyinfra` to check which
+  executable the shell finds first.
+* On macOS, use `uv tool install --python 3.14 pyinfra` for a new tool
+  environment. Updating the system Python leaves an existing uv tool on
+  its original interpreter. To move it, check `uv tool list` and preserve
+  any extras or version constraints. For a standard installation run
+  `uv tool install --reinstall --python 3.14 pyinfra`, then verify
+  `pyinfra --version` and `env "$(uv tool dir)/pyinfra/bin/python" --version`.
+  For routine updates use `uv tool upgrade pyinfra`.
 
-Per deploy, once per host:
+### Workstations previously managed with Ansible
 
-* **pacman** — after: remove old `# ANSIBLE MANAGED BLOCK` markers from
-  `/etc/pacman.conf` (NoExtract entries, sublime-text repo)
-* **hosts** — after: remove old ansible markers from `/etc/hosts`
-* **snapper** — after: remove old ansible markers from `/etc/fstab`
-  (the archive disk mount)
-* **btrbk** — before:
+After checking each replacement, compare the original files with the
+active configuration before removing obsolete entries.
+
+* Check for old `# ANSIBLE MANAGED BLOCK` markers and duplicate entries in
+  `/etc/pacman.conf` (NoExtract and the Sublime Text repository), `/etc/hosts`
+  and `/etc/fstab` (archive mount). Preserve any settings still in use.
+* Check the work Git identity in a work checkout with
+  `git config --show-origin --get user.email`. Retire the previous include
+  only after verifying `~/.config/git/config.work.inc`.
+* On macOS, check that `okd-token.sh` and your `vpn-*.sh` profiles resolve
+  to the copies under `~/.local/bin`. Retire the corresponding legacy
+  scripts under `/usr/local/bin` individually.
+
+### Per-host requirements
+
+* **btrbk** — before deploying, check the configured source and target mounts.
   * `pacman -S btrbk`
   * snapshot dir subvolume must exist:
     `btrfs subvolume create /.btrfs_pool/@btrbk_snapshots`
-  * create the target directory on the mounted archive disk (btrbk requires
-    it to exist): `mkdir /media/archive-usb-hdd/home`
+  * Set `archive_mount` to the configured mount point. Verify the mounted
+    device with `findmnt --mountpoint "$archive_mount"` before creating the
+    required destination directory with `mkdir -p "$archive_mount/home"`.
   * ssh target (if enabled): `ssh-keygen -t ed25519 -N '' -f /etc/btrbk/ssh/id_ed25519`
     and authorize the pubkey on the receiver (`ssh_filter_btrbk.sh` forced command)
 
@@ -608,19 +720,13 @@ Per deploy, once per host:
     scrub unit failed, `failed-units-notify` shows it in mako.
   * timer armed: `systemctl list-timers btrbk-snapshot.timer`;
     log: `/var/log/btrbk.log`
-* **git** (chezmoi) — after: delete the old work include from
-  `~/.config/git/`, renamed to `config.work.inc`
-* **bin** (chezmoi) — after, macOS: delete `/usr/local/bin/okd-token.sh` from
-  the old ansible role, superseded by `~/.local/bin/okd-token.sh`
-* **thinkbook-fanctl** (Waybar integration, Lenovo 21LG) — install or update
-  with `make install` from the `thinkbook-fanctl` checkout. Clicking the
-  temperature opens a Foot window and runs
-  `sudo -- "$HOME/.local/bin/thinkbook-fanctl" status --json --brief` once
-  (needs a `thinkbook-fanctl` with `--brief`: `make install` it before the
-  apply). The window shows the control mode and actual/target RPM for both
-  fans. Enter or Escape closes it.
-* **openconnect** — after, macOS: delete old `/usr/local/bin/vpn-*.sh`,
-  superseded by `~/.local/bin/vpn-*.sh`
+* **thinkbook-fanctl** — the Waybar temperature action was tested on a
+  Lenovo ThinkBook 16 G6+ AHP (21LG, BIOS NLCN37WW). Run `make install`
+  in the utility checkout before applying. Verify with
+  `sudo -- "$HOME/.local/bin/thinkbook-fanctl" status --json --brief`.
+  Clicking the temperature opens Foot and requests one status sample
+  showing the control mode and each fan's current and target RPM. Press
+  Enter or Escape to close the window.
 * **backup-boot** — before (hosts with `bootmirror_mountpoint`): prepare the
   mirror stick, see below
 * **storage-health** — before: `pacman -S smartmontools` (deploys only
@@ -629,17 +735,20 @@ Per deploy, once per host:
   yubikey-touch-detector`
 * **nftables** — inbound firewall; extra holes go to `nftables_open_tcp` /
   `nftables_open_udp` in host or group data
-* **battery** / **docker** — `conservation_users` / `docker_users` live in
-  host data (machine-local chezmoi.toml, `[data.infra.linux.data]`); hosts
-  other than the laptop also override `conservation_node` (ideapad sysfs path
-  differs per machine)
+* **battery** / **docker** — set `conservation_users` and `docker_users` in
+  the host's `[data.infra.linux.data]` table. Verify the sysfs path
+  `conservation_node` on each supported machine.
 * **bluetooth** — before: `pacman -S bluez bluez-utils`
 * **keyring** — before: `pacman -S gnome-keyring libsecret`; takes effect on
   next tty login (PAM unlocks the default keyring with the login password)
-* **pam** — before: `pacman -S pam-u2f`; after: register the yubikeys for
-  sudo-by-touch (per machine, file stays out of the repo):
-  `mkdir -p ~/.config/Yubico && pamu2fcfg > ~/.config/Yubico/u2f_keys`,
-  each additional key: `pamu2fcfg -n >> ~/.config/Yubico/u2f_keys`
+* **pam** — install `pam-u2f` and check the existing registrations before
+  enabling authentication. Keep a working login open for testing. If
+  `~/.config/Yubico/u2f_keys` is a managed link, restore its synchronized
+  target and inspect the registrations first. For a new registration,
+  generate the first line with `pamu2fcfg` and append each additional key
+  with `pamu2fcfg -n`. Assemble the record in a fresh private file and
+  review it before merging it into the shared target. Never truncate an
+  existing registration file.
 * **look** (chezmoi) — Tokyo Night Storm everywhere: the GTK theme is the
   package above, the terminal side comes from `folke/tokyonight.nvim`
   `extras/` at `cdc07ac` (2026-03-24), vendored next to each config
@@ -696,22 +805,20 @@ Per deploy, once per host:
   `udisks2` (usb-storage waybar module), `zathura` +
   `zathura-pdf-mupdf` (the viewer `application/pdf` opens in: vim keys,
   and `recolor` inverts the page rather than dimming the window. The
-  backend is a separate package -- zathura without one starts and shows
-  nothing. sioyek was the other candidate and lost on weight: it is a Qt
-  app and would have pulled ~250 MB of Qt6 onto a desktop that has none);
-  before the first apply, generate
+  backend is a separate package, required to display PDFs). On the
+  reference desktop, installing sioyek would also have pulled in about
+  250 MB of Qt6 packages.
+  Before the first apply, generate
   the locale the waybar clock names (`en_DK.UTF-8`: English with ISO dates
   and a Monday-first week, which is what the `%V` week number counts) —
   `sudo sed -i 's/^#en_DK.UTF-8 UTF-8/en_DK.UTF-8 UTF-8/' /etc/locale.gen
   && sudo locale-gen`; without it waybar disables the whole clock module
   with `locale::facet::_S_create_c_locale name not valid`, and a running
   waybar needs a restart rather than a reload to see a locale generated
-  under it;
-  the failed-units
-  notifier timer is enabled by the systemd deploy (run dotfiles apply
-  first — the unit files come from chezmoi); the GTK theme is Tokyo
-  Night Storm from the own `aur` repo
-  (`aur -S tokyonight-gtk-theme-storm-git` in fish, `yay -Bi` behind it),
+  under it. The systemd deploy enables the failed-units notifier timer.
+  Apply the user files first so the unit files exist. The GTK theme is
+  Tokyo Night Storm from the companion `aur` repository
+  ([`aur -S tokyonight-gtk-theme-storm-git`](#local-aur-packages) in Fish),
   named in `[gtk]` of `.chezmoidata.toml` — the settings.ini of both GTK
   versions, the libadwaita links in `gtk-4.0` and the dconf side
   (`gtk-settings.sh` runs gsettings for theme, icons and prefer-dark)
@@ -736,7 +843,7 @@ Per deploy, once per host:
   logged to the journal (`journalctl --user -t msmtp`). Then
   a one-time `oama authorize google <email>` per Google mail account and
   `vdirsyncer discover` (browser OAuth per google calendar), then
-  `enable --now vdirsyncer.timer`. Address completion in the composer
+  `systemctl --user enable --now vdirsyncer.timer`. Address completion in the composer
   (`mail-addr`, aerc's `address-book-cmd`) reads the table that
   `maildir-rank-addr` (AUR) builds from the maildir, so the people written
   to most and most recently come first instead of alphabetically, rebuilt
@@ -759,12 +866,9 @@ On the Mac the same `pass-cache` keeps its copies in the login keychain
 the expiry is stored with each item, a stale hit counts as a miss, and
 `Library/LaunchAgents/com.user.pass-cache-purge.plist` runs
 `pass-cache purge` hourly to delete what nobody asked for within the day.
-`jira-status` in sketchybar and the `{{passp:...}}` placeholders of the
-homelab templates go through it, so neither asks for the card PIN more
-than once a day.
+`jira-status` in SketchyBar also uses this cache.
 
-After changing a password (company policy or otherwise), one command
-updates everything that read the old one:
+After a password change, update local clients with the following commands.
 
 ```sh
 pass-rotate mail/work          # the entry is already updated in pass
@@ -787,17 +891,15 @@ touched: a router or another host that reads the entry is a separate step.
 Evolution is out of reach: it keeps its own copy in gnome-keyring and
 asks for the new password on its next start, the script only reminds.
 
-A personal entry behind a `{{passp:...}}` placeholder is named too: the
-homelab files under `~/.config/homelab` keep the old secret until the next
-`chezmoi apply` and deploy. On the Mac the same script does what applies
-there: the keychain drop, the readers (jira-status) and the homelab note;
-the mail sections skip without their configs, and a Bitwarden entry is
-left for a machine with rbw.
+On macOS, `pass-rotate` drops the keychain copy and lists readers such
+as `jira-status`. It skips mail clients without local configs. If `rbw` is
+unavailable, push the Bitwarden entry from a machine that has it.
 
-Skipping the drop leaves the timers retrying the stale password for up to
-a day — enough for an AD lockout. Between the portal change and the
-rotate the timers fit at most one failed attempt, below any sane lockout
-threshold; `pass-cache drop` with no entry flushes everything cached.
+Clear stale cached credentials promptly on each machine. The mail and
+calendar timers repeat every 5 and 15 minutes respectively. During a
+rotation shorter than five minutes each periodic timer can fire once.
+Push events and other clients may trigger additional attempts, so check
+for failures. `pass-cache drop` without an entry flushes the whole cache.
 
 ### Mail account changes
 
@@ -846,9 +948,9 @@ token if the account used one.
   first lines in the kernel keyring, and every hit pushes the day-long
   expiry out. One pinentry after boot, silence after. gpg-agent TTLs stay
   short on purpose, so interactive gpg (commit signing) still asks.
-* **Timers auth-fail after a password change?** You forgot `pass-rotate`
-  (or at least `pass-cache drop`) — the cache serves the stale password
-  until the timers stop asking for it.
+* **Timers auth-fail after a password change?** Check for stale credentials
+  and run `pass-rotate` for the updated entry. Use `pass-cache drop` to clear
+  the cache when needed.
 * **Meetings vs khal?** khal is the fast local view and personal events;
   anything with attendees, invitations or recurring-exception edits goes
   through Evolution (EWS handles iTIP, CalDAV via davmail does not).
@@ -968,9 +1070,12 @@ block (fuel, mileage, DTC) every three hours, about 300 a day.
 
 ### Boot mirror stick
 
-The `96-bootmirror.hook` rsyncs `/boot` to a second bootable stick after every
-transaction that touches it, removing the single point of failure. One-time
-prep of the stick (assuming it shows up as `sdX`):
+The `96-bootmirror.hook` copies `/boot` to a secondary bootable drive
+after transactions that update it. The partitioning commands below
+**erase the selected drive**. Only use them to initialize a new mirror.
+Identify the device with `lsblk -o NAME,SIZE,MODEL,FSTYPE,MOUNTPOINTS`
+and replace both example paths. To recover from an existing mirror,
+skip partitioning and formatting.
 
 ```sh
 sudo pacman -S --needed dosfstools
@@ -983,6 +1088,12 @@ sudo mkdir -p /boot-mirror
 # UUID=XXXX-XXXX  /boot-mirror  vfat  rw,noauto,x-systemd.automount,x-systemd.idle-timeout=1min,fmask=0022,dmask=0022  0 0
 sudo systemctl daemon-reload
 
+# Access both mounts to trigger automount, then verify both sources.
+ls /boot/ /boot-mirror/
+findmnt --mountpoint /boot
+findmnt --mountpoint /boot-mirror
+# Only proceed if the correct FAT filesystems are mounted and /boot is current.
+sudo rsync -rtn --modify-window=1 /boot/ /boot-mirror/  # preview
 sudo rsync -rt --modify-window=1 /boot/ /boot-mirror/   # initial sync
 ```
 
@@ -1075,7 +1186,7 @@ is itself synced, so it is written once and not per machine:
 # paths relative to $HOME
 [[data.claude.sync]]
 root = "src"                        # the whole tree, at any depth below it
-dir  = "sync/ai/claude"             # transcripts (the two desktops)
+dir  = "sync/ai/claude"             # transcripts (selected workstations)
 memory_dir = "sync/dotfiles/claude" # auto memory (every device); defaults to dir
 ```
 
@@ -1102,9 +1213,8 @@ mv "$old"/* ~/sync/ai/claude/$name/          # transcripts and their dirs
 rmdir "$old"                                  # the wrapper makes the links
 ```
 
-Working on both machines at the same time is
-fine for sessions (one file each) but can leave a syncthing conflict copy
-of `memory/MEMORY.md`.
+Use separate sessions when working on multiple machines simultaneously.
+Concurrent edits to `memory/MEMORY.md` can still create a Syncthing conflict.
 
 `/memory-dream` (`~/.claude/skills/memory-dream`) consolidates the auto
 memory by hand, the way the built-in auto-dream would. The built-in one
@@ -1160,28 +1270,23 @@ the table nothing is rendered at all.
 
 ### macOS window manager and bar
 
-AeroSpace and SketchyBar stand in for sway and waybar: same keys, same
-workspace numbers and labels, same app-to-workspace assignments, the bar
-at the bottom in the same blue. Same finger too: sway's `$mod` is Super,
-physically the Cmd key, so Karabiner-Elements swaps Cmd and Ctrl on the
-external keyboard (`.config/karabiner/karabiner.json`, rules scoped to
-that device) and AeroSpace binds `ctrl`. The physical Ctrl then carries
-the app shortcuts (Cmd+C/V under the Ctrl key, Linux-style, Cmd+Tab
-under Ctrl+Tab), and `alacritty.toml` turns the Cmd+<key> the terminal
-now sees back into control characters, so `^C`, `^R`, `^W` work as
-before (a real ctrl in the terminal is no option: AeroSpace grabs its
-ctrl keys globally and would take `^R` for resize mode); copy/paste in
-the terminal is Cmd+Shift+C/V, physically Ctrl+Shift+C/V like foot.
-AeroSpace grabs its keys globally: native Ctrl shortcuts of macOS apps
-(Ctrl+Tab tab cycling,
-Emacs keys in text fields) now sit on the physical Super and the bound
-ones (`ctrl-tab`, `ctrl-hjkl`, ...) are gone; browser tabs cycle with
-Cmd+Shift+[ ] instead. The builtin keyboard has no swap: physical Ctrl
-drives the windows there. Karabiner sits below WindowServer, so it is
-also the place to swallow a system shortcut macOS will not let go of
-(Cmd+Tab, Cmd+Alt+Esc): a manipulator with an empty `to`.
-Configs: `.config/aerospace/aerospace.toml` (chezmoi template) and
-`.config/sketchybar/`. Once per machine:
+AeroSpace and SketchyBar use the same workspace numbers, application
+assignments and bar modules as Sway and Waybar. The templates live under
+`.config/aerospace/aerospace.toml` and `.config/sketchybar/`.
+
+By default AeroSpace binds `ctrl` globally. Karabiner-Elements swaps Cmd and Ctrl
+only on the external keyboard matched in `.config/karabiner/karabiner.json`.
+The physical Cmd key then controls windows, and physical Ctrl sends Cmd
+for app shortcuts. The built-in keyboard keeps the standard mapping.
+
+Alacritty translates Cmd combinations back to terminal control characters
+such as `^C`, `^R` and `^W`. Terminal copy and paste use Cmd+Shift+C/V,
+physically Ctrl+Shift+C/V on a swapped keyboard. AeroSpace reserves
+shortcuts like `ctrl-tab` and `ctrl-hjkl`. Use Cmd+Shift+[ or Cmd+Shift+]
+for browser tabs. A Karabiner manipulator with an empty `to` can suppress
+a conflicting system shortcut.
+
+Install the following components once per machine.
 
 ```sh
 brew tap FelixKratz/formulae
@@ -1194,9 +1299,8 @@ brew services start sketchybar    # launchd, survives aerospace reloads
 open -a AeroSpace                 # registers itself as a login item
 ```
 
-The workspace swipe has no package; it is built from source once per
-machine, from a fork that carries local fixes on top of upstream (the
-config it reads comes from chezmoi):
+Build the optional workspace swipe daemon from a compatible fork.
+Replace `<user>` with the repository owner. Chezmoi provides the config.
 
 ```sh
 git clone git@github.com:<user>/aerospace-swipe   # the fork
@@ -1205,8 +1309,18 @@ git remote add upstream https://github.com/acsandmann/aerospace-swipe
 make install                      # builds, ad-hoc signs, loads the launch agent
 ```
 
-Taking upstream changes: `git fetch upstream && git rebase upstream/main`,
-push, then rebuild (see the Accessibility note below).
+To update the fork, start with a clean working tree on your own branch
+in the daemon checkout. Fetch and review the incoming changes.
+
+```sh
+git fetch upstream
+git log --oneline HEAD..upstream/main
+```
+
+If the branch is private to you and you want to replay its commits on
+`upstream/main`, run `git rebase upstream/main`. For a shared branch,
+follow its merge policy. After successful integration, run `make install`
+again and check the daemon's Accessibility permission.
 
 Run that `open` from a plain terminal, never from a shell inside Claude
 Code (or any tool that marks its children): `open` hands its environment
@@ -1250,36 +1364,30 @@ then in System Settings:
 * aerospace-swipe is sway's four-finger workspace swipe: a launchd
   daemon that reads `.config/aerospace-swipe/config.json` (chezmoi), so
   the settings are a file rather than a `defaults` domain. It needs
-  Accessibility, and asks for it on first start. Four fingers only work
-  with `swipe_tolerance` above zero, which the shipped config sets to 2
-  and no documentation mentions: the armed state drops the gesture when
-  any finger fails to move its `min_step` within a frame, and four
-  fingers never move in lockstep — with the stock `0` a swipe landed
-  about one time in four. A rebuild changes the ad-hoc
-  signature, which invalidates the Accessibility grant without asking
-  again: `tccutil reset Accessibility com.example.swipe`, then
-  `make restart`, and approve the prompt. The fork's fix: hours or days
-  in, the tap keeps receiving gesture events with no touches in them
-  (upstream #14, "stops responding after sleep"), and only a new process
-  gets them back, so the daemon exits after 500 such events in a row and
-  launchd starts it again (`/tmp/swipe.err` logs it). It survives an
-  AeroSpace restart, unlike the SwipeAeroSpace app it replaced (that one
-  never reconnected to the socket, which is why `autostart-mac` used to
-  start it after AeroSpace). Its event tap is listen-only, so the swipe
-  also reaches whatever is underneath, and a browser reads a horizontal
-  one as back/forward. The fix is to let macOS swallow it first: the
-  system four-finger horizontal gesture is left **on**
+  Accessibility and prompts on first start. With `swipe_tolerance = 0`,
+  only about one swipe in four registered during testing. The detector
+  discarded the gesture whenever one finger moved less than `min_step`
+  in a frame. The shipped value of 2 lets the fingers move at slightly
+  different speeds. A rebuild changes the ad-hoc signature. If the
+  permission stops working, verify the bundle ID, run
+  `tccutil reset Accessibility com.example.swipe` for the matching build,
+  run `make restart` in the daemon checkout and approve the prompt.
+  After sleep the event tap can keep receiving events without touches
+  ([upstream issue #14](https://github.com/acsandmann/aerospace-swipe/issues/14)).
+  The fork exits after 500 consecutive such events so launchd can restart
+  it. Check `/tmp/swipe.err` for restarts. The daemon also reconnected
+  after an AeroSpace restart in testing. The previous SwipeAeroSpace app
+  lost its socket connection on restart. The event tap is listen-only,
+  so browsers may also interpret the gesture as back or forward. To
+  prevent this, keep the system four-finger horizontal gesture **on**
   (`TrackpadFourFingerHorizSwipeGesture = 2` on both trackpads and
   `com.apple.trackpad.fourFingerHorizSwipeGesture` in globals, applied
-  after a re-login), and since every display holds a single Space it has
-  nowhere to switch and does nothing visible. The daemon's event tap
-  sits at the HID level, ahead of the gesture recogniser, so it still
-  sees the touches and fires — and two-finger back/forward keeps
-  working in the browser, which turning page-swipe navigation off there
-  would have cost. A display with a second Space breaks the trick: any
-  app going full screen makes one, and then the four-finger swipe walks into it.
-  The three-finger swipes (Mission Control, App Exposé) stay off, as
-  does three-finger drag (it ate the first fingers of a swipe)
+  after a new login). Use one Space per display. macOS consumes the
+  gesture while the daemon still sees the touches, and two-finger browser
+  navigation continues to work. Full-screen apps add a Space and can
+  interfere with this setup. Disable three-finger swipes for Mission
+  Control and App Exposé and disable three-finger drag. In testing, drag
+  captured the first touches of the four-finger swipe.
 * Media keys stay with the bar's `media` item instead of opening Music:
   macOS routes them through `com.apple.rcd`, which launches the app on
   the first press. `Library/LaunchAgents/com.user.disable-rcd.plist`
@@ -1290,10 +1398,10 @@ then in System Settings:
   MediaRemote itself, which launches Music when nothing plays), so the
   Karabiner script binds it on the ZMK keyboard to `media-control
   toggle-play-pause`, and only while `media-control get` sees a player.
-  Headphones take the same path over AVRCP (the OnePlus Buds send Play when
-  they go into the case), which nothing can intercept, so noTunes (cask) sits
-  behind it all and quits Music the moment it launches; it is a Login Item,
-  started once by hand after the install
+  Bluetooth headphones can also send AVRCP commands directly. In one test,
+  OnePlus Buds sent Play when placed in their charging case. To close
+  unwanted Music launches, install noTunes from its cask, open it once
+  and check its Login Item.
 * Low Power Mode from the bar (`lowpower` toggle) needs `pmset` without
   a password, `sudo visudo -f /etc/sudoers.d/lowpower`:
   `<user> ALL=(root) NOPASSWD: /usr/bin/pmset -a lowpowermode 0, /usr/bin/pmset -a lowpowermode 1`;
@@ -1309,17 +1417,47 @@ then in System Settings:
   the click opens the Focus settings) and under Full Disk Access for
   the bell's color and popup, which read the DoNotDisturb assertions
   store under ~/Library (re-grant after a brew upgrade moves the
-  binary). A Shortcut would be cleaner, but importing one needs an
-  iCloud login, and the system DND hotkey ignores synthetic key
-  events.
+  binary). In testing, importing a Shortcut required an iCloud login
+  and the system DND hotkey ignored synthetic keystrokes.
 
 Optional overrides in the private `chezmoi.toml`, all under
 `[data.desktop]`:
 
 ```toml
 aerospace_mod = "alt"                            # default "ctrl" (see above)
-aerospace_monitor_odd  = ["dell.*", "samsung.*", "sa300.*", "main"]  # 1 3 5 7 9: as sway,
-aerospace_monitor_even = ["2", "main"]                    # 2 4 6 8 10: right Dell
+aerospace_monitor_odd  = ["1", "main"]           # workspaces 1, 3, 5, 7, 9
+aerospace_monitor_even = ["2", "main"]           # workspaces 2, 6, 8, 10
+```
+
+The supported main modifiers are `ctrl` (default), `alt` and `cmd`.
+
+**Check shortcut conflicts before selecting `cmd`.** AeroSpace binds
+`Cmd+V`, `Cmd+S`, `Cmd+W`, `Cmd+F`, `Cmd+T`, `Cmd+N`, `Cmd+H` and `Cmd+Tab`
+globally. These bindings can override paste, save, window switching and
+other shortcuts. On keyboards where Karabiner swaps Cmd and Ctrl, the
+same conflicts affect the physical Ctrl key.
+
+With `alt`, use `alt-ctrl-p` to capture a window and `alt-ctrl-o` to
+scan a QR code. With `cmd`, use `cmd-ctrl-p` to capture a monitor,
+`cmd-ctrl-o` to record it and `cmd-ctrl-c` for clipboard history.
+Add `shift` to the monitor shortcuts for annotation or recording with
+audio. The default window and QR shortcuts remain `ctrl-alt-p` and
+`ctrl-alt-o`.
+
+Sway and AeroSpace both skip workspace 4 in the numbered shortcuts.
+Run `aerospace list-monitors` to check names and positions. The one-based
+index `2` selects the right Dell when two identical displays sit to the
+left of the laptop. With a single external display on the left, `2` selects
+the laptop instead.
+
+To follow a monitor between docks, match its name or model. The default
+odd-workspace list includes `sa300.*` because macOS can report a Samsung
+display as `SA300/350/360` without the manufacturer.
+[AeroSpace](https://nikitabobko.github.io/AeroSpace/guide) tries these
+case-insensitive regular expressions in order and falls back to `main`.
+
+```toml
+aerospace_monitor_odd = ["dell.*", "samsung.*", "sa300.*", "main"]
 ```
 
 The bar runs the same module scripts as waybar (`weather`,
@@ -1334,11 +1472,9 @@ without its setup, so on the Mac gitlab needs `glab auth login` and jira
 the `jira-cli` config and the PAT in the work pass store. Bluetooth comes from `blueutil` (brew), what is
 playing from `media-control` (the mediaremote-adapter; sketchybar's own
 `media_change` event is dead on macOS 15.4+ where Apple locked
-MediaRemote down), polled every 5 s, a click toggles play/pause. There is
-no tray: sketchybar can clone menu bar extras as images, but the clones
-take clicks nowhere and the builtin screen has no room for them beside
-the window title, so the native menu bar (one mouse move to the top
-edge) does that job. Syncthing has a module of its own
+  MediaRemote down), polled every 5 s. A click toggles play/pause. Use
+  the native menu bar to interact with tray items. SketchyBar's clones
+  of these items are images. Syncthing has a module of its own
 (`syncthing-status`, both bars): hidden while every folder is idle and
 every device is connected and caught up, otherwise it counts what is
 left to pull, the devices that are away (`⊘`) and the folders in error,
@@ -1373,18 +1509,21 @@ an external display that stays black after sleep although macOS lists it
 as online gets its mode set again, another refresh rate for two seconds
 and back) and `autostart-mac` (after-startup-command:
 a random wallpaper when the wallpaper dir exists on the machine, the
-`dev` zellij and `cli` terminals on workspaces 2 and 1). Browser, chats
-and notes start as Login Items and the window rules place them. The
-launcher (`ctrl-d`) is Raycast; Spotlight is switched off on this
-machine, indexing (`sudo mdutil -a -i off && sudo mdutil -a -E`) and
-both shortcuts under Keyboard > Keyboard Shortcuts > Spotlight. The
-lock (`ctrl-esc`) is the system Lock Screen as a synthetic keystroke,
-Sequoia has no CGSession any more.
+  `dev` zellij and `cli` terminals on workspaces 2 and 1). Add other
+  applications to Login Items for automatic placement by window rules.
+  The launcher (`ctrl-d`) uses Raycast. Resolve any conflicts under
+  Keyboard → Keyboard Shortcuts → Spotlight. The lock action
+  (`ctrl-esc`) sends the system Lock Screen shortcut via System Events.
+  The tested Sequoia installation had no `CGSession`.
 
-Not carried over: focus-parent and mod+drag of tiles (AeroSpace has
-neither), media/brightness keys (macOS handles them natively), the mail
-stack, usb-storage (MountMate does it from the menu bar) and the battery charge
-limit (no CLI on macOS, AlDente if ever).
+Disabling Spotlight indexing is optional. The original workstation used
+`sudo mdutil -a -i off && sudo mdutil -a -E` to disable indexing and erase
+existing indexes on all volumes. Skip this step if you use Spotlight
+search or only need to change the shortcuts.
+
+AeroSpace lacks Sway's focus-parent and modifier-drag tiling actions.
+macOS handles media and brightness keys. The Linux mail, USB storage and
+battery charge limit integrations are platform-specific.
 
 ## Fish functions and abbreviations
 
@@ -1412,13 +1551,35 @@ Abbreviations (`config.fish`):
 | `vim` | `nvim` | all |
 | `kk` | `kubectl` | all |
 | `ls` | `eza --icons --group-directories-first` | all |
-| `news` | `yay -Pw` (Arch news) | linux |
+| `news` | `yay -Pwwq` (Arch news) | linux |
 | `mirrors-update` | `reflector … --save /etc/pacman.d/mirrorlist` | linux |
 | `poweroff` / `reboot` | graceful `power` wrapper (closes windows first) | linux |
 | `ql` | `qlmanage -p` (Quick Look) | macOS |
 | `cpwd` | `pwd \| pbcopy` | macOS |
 | `flushdns` | flush DNS cache + HUP mDNSResponder | macOS |
 | `ports` | `lsof -iTCP -sTCP:LISTEN -n -P` | macOS |
+
+### Local AUR packages
+
+On Arch Linux, the [`aur` function](home/private_dot_config/private_fish/functions/aur.fish)
+looks for a package directory in `aur` first, then `aur-pub`. By default both
+sit beside this checkout. Set `aur_repo_parent` under `[data.personal]` to
+choose another parent directory. Tab completes package names from both.
+
+Use a clean checkout. The helper runs `yay -Bi`, which can reset tracked
+files before building. The short form
+`aur tokyonight-gtk-theme-storm-git` does the same as the full command.
+
+```fish
+aur -S tokyonight-gtk-theme-storm-git
+```
+
+The makepkg settings for these two trees put sources, build trees and
+packages under `$XDG_CACHE_HOME/makepkg` (default `~/.cache/makepkg`).
+`yay -Sc` leaves this cache untouched. Run `aur -Sc` to review the cleanup
+list and sizes for **both** trees before confirming. The helper keeps VCS
+clones named in the available `.SRCINFO` files. Update those files first
+if the package sources have changed.
 
 ## Notes
 

@@ -35,10 +35,12 @@ Include ~/.colima/ssh_config
 {{- /* everything that did not name a key of its own shares this one */ -}}
 {{- $shared := list -}}
 {{- range $all }}{{ if not (hasKey . "key") }}{{ $shared = append $shared .name }}{{ end }}{{ end -}}
+{{ if $shared -}}
 host {{ join " " $shared }}
   PubkeyAuthentication yes
   IdentityFile {{ $pkey }}
 
+{{ end -}}
 {{ range $all }}{{ template "sshhost" . }}
 {{ end -}}
 Host *

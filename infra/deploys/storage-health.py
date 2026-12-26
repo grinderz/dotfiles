@@ -1,6 +1,8 @@
 from pyinfra.context import host
 from pyinfra.operations import files, systemd
 
+from util import file_paths, template_paths
+
 # monthly checksum scrub of the whole pool; units ship with btrfs-progs,
 # '-' is the systemd path escape for '/'
 systemd.service(
@@ -27,8 +29,7 @@ stats_units_changed = False
 for unit in ('btrfs-stats-check.service', 'btrfs-stats-check.timer'):
     put = files.put(
         name=f'render {unit}',
-        src=f'templates/storage-health/{unit}',
-        dest=f'/etc/systemd/system/{unit}',
+        **file_paths(f'/etc/systemd/system/{unit}'),
         mode='644',
         _sudo=True,
     )
@@ -46,8 +47,7 @@ systemd.service(
 # daily btrfs free space check; alerts through the same failed-unit path
 files.template(
     name='render btrfs-free-check script',
-    src='templates/storage-health/btrfs-free-check.j2',
-    dest='/usr/local/bin/btrfs-free-check',
+    **template_paths('/usr/local/bin/btrfs-free-check'),
     min_gb=host.data.btrfs_free_min_gb,
     mode='755',
     _sudo=True,
@@ -57,8 +57,7 @@ free_units_changed = False
 for unit in ('btrfs-free-check.service', 'btrfs-free-check.timer'):
     put = files.put(
         name=f'render {unit}',
-        src=f'templates/storage-health/{unit}',
-        dest=f'/etc/systemd/system/{unit}',
+        **file_paths(f'/etc/systemd/system/{unit}'),
         mode='644',
         _sudo=True,
     )

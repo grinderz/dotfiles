@@ -2,6 +2,8 @@ from pyinfra.context import host
 from pyinfra.facts.files import FindInFile
 from pyinfra.operations import files, server
 
+from util import template_paths
+
 LIMINE_CONF = '/boot/limine.conf'
 
 conf = host.data.get('limine')
@@ -9,8 +11,7 @@ assert conf, 'limine config must be set in host data'
 
 files.template(
     name='render /etc/default/limine',
-    src='templates/limine-default.j2',
-    dest='/etc/default/limine',
+    **template_paths('/etc/default/limine'),
     conf=conf,
     mode='644',
     _sudo=True,

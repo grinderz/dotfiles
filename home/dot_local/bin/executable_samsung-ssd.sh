@@ -54,14 +54,14 @@ function show_info(){
 
 if [[ -n $1 ]]; then
         SSD_DEVICE=$1
-        if ! hdparm -I "$SSD_DEVICE" 2>/dev/null | grep -q 'Nominal Media Rotation Rate: Solid State Device'; then
+        if ! hdparm -I "$SSD_DEVICE" 2>/dev/null | grep 'Nominal Media Rotation Rate: Solid State Device' >/dev/null; then
                 echo "$SSD_DEVICE is not a solid state device!" >&2
                 exit 1
         fi
         show_info
 else
         for SSD_DEVICE in /dev/sd*[^0-9]; do
-                if hdparm -I "$SSD_DEVICE" 2>/dev/null | grep -q 'Nominal Media Rotation Rate: Solid State Device'; then
+                if hdparm -I "$SSD_DEVICE" 2>/dev/null | grep 'Nominal Media Rotation Rate: Solid State Device' >/dev/null; then
                         show_info
                 fi
         done

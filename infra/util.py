@@ -8,6 +8,16 @@ from pyinfra.operations import files, server
 from pyinfra.operations.files import generate_color_diff
 
 
+def file_paths(dest):
+    """Mirror the absolute destination under templates/ for files.put."""
+    return {'src': f'templates{dest}', 'dest': dest}
+
+
+def template_paths(dest):
+    """Use the final destination even when sudoers_template stages the render."""
+    return {'src': f'templates{dest}.j2', 'dest': dest}
+
+
 def block_with_diff(path, content, marker=None, begin=None, end=None, **kwargs):
     """files.block + textual diff output.
 
@@ -78,13 +88,3 @@ def chezmoi_infra_hosts(inventory):
         return []
     data = tomllib.loads(path.read_text()).get('data', {})
     return data.get('infra', {}).get(inventory, [])
-
-
-def chezmoi_openwrt_hosts():
-    """[[data.openwrt_hosts]] (OpenWrt devices) from the machine-local chezmoi.toml.
-
-    The same table renders the openwrt-scripts configs (backup, deploy.sh,
-    openvpn); infra/openwrt.py turns it into the pyinfra inventory.
-    """
-    hosts = chezmoi_data('openwrt_hosts')
-    return hosts if isinstance(hosts, list) else []

@@ -1,13 +1,14 @@
 from pyinfra.context import host
 from pyinfra.operations import files, server, systemd
 
+from util import template_paths
+
 conf = host.data.get('btrbk')
 assert conf, 'btrbk config must be set in host data'
 
 files.template(
     name='render /etc/btrbk/btrbk.conf',
-    src='templates/btrbk/btrbk.conf.j2',
-    dest='/etc/btrbk/btrbk.conf',
+    **template_paths('/etc/btrbk/btrbk.conf'),
     conf=conf,
     mode='644',
     _sudo=True,
@@ -23,8 +24,7 @@ units_changed = False
 for unit in units:
     op = files.template(
         name=f'render {unit}',
-        src=f'templates/btrbk/{unit}.j2',
-        dest=f'/etc/systemd/system/{unit}',
+        **template_paths(f'/etc/systemd/system/{unit}'),
         calendar=ssh_conf.get('resume_calendar', '*-*-* 18:00') if ssh_conf else None,
         mode='644',
         _sudo=True,
@@ -53,8 +53,7 @@ for timer in timers:
 
 files.template(
     name='render /etc/logrotate.d/btrbk',
-    src='templates/btrbk/logrotate.j2',
-    dest='/etc/logrotate.d/btrbk',
+    **template_paths('/etc/logrotate.d/btrbk'),
     mode='644',
     _sudo=True,
 )

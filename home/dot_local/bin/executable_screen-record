@@ -30,7 +30,7 @@ if [ $# -eq 2 ] && [ -f "$1" ]; then
     # audio cleanup: pipewire pops when the capture stream opens — hard-mute
     # the first 400ms, short fade-in, then normalize to streaming loudness
     if ffprobe -v quiet -select_streams a \
-        -show_entries stream=codec_type -of csv=p=0 "$file" | grep -q audio; then
+        -show_entries stream=codec_type -of csv=p=0 "$file" | grep audio >/dev/null; then
         tmp="${file%.mp4}.tmp.mp4"
         if ffmpeg -v error -y -i "$file" -c:v copy \
             -af "volume=enable='lt(t,0.4)':volume=0,afade=t=in:d=0.05,loudnorm=I=-14" \

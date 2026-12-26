@@ -10,7 +10,7 @@ set -euo pipefail
 
 cmd="${1:-toggle}"
 
-blocked() { rfkill list bluetooth | grep -q "Soft blocked: yes"; }
+blocked() { rfkill list bluetooth | grep "Soft blocked: yes" >/dev/null; }
 
 case $cmd in
     toggle) if blocked; then cmd=on; else cmd=off; fi ;;
@@ -27,7 +27,7 @@ fi
 rfkill unblock bluetooth
 # one shared deadline for whichever controller comes up first
 for _ in $(seq 20); do
-    if timeout 3 bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
+    if timeout 3 bluetoothctl show 2>/dev/null | grep "Powered: yes" >/dev/null; then
         notify-send -t 3000 -r 9994 "Bluetooth" "on"
         exit 0
     fi

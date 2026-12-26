@@ -2,6 +2,8 @@ from pyinfra.context import host
 from pyinfra.facts.server import Users
 from pyinfra.operations import files, server, systemd
 
+from util import template_paths
+
 files.directory(
     name='ensure /etc/docker',
     path='/etc/docker',
@@ -24,8 +26,7 @@ if host.data.get('docker_storage_driver'):
 
 daemon_json = files.template(
     name='render /etc/docker/daemon.json',
-    src='templates/docker-daemon.json.j2',
-    dest='/etc/docker/daemon.json',
+    **template_paths('/etc/docker/daemon.json'),
     config=daemon_config,
     mode='644',
     _sudo=True,

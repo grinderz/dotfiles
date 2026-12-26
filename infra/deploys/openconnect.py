@@ -4,7 +4,7 @@ from pyinfra.context import host
 from pyinfra.facts.server import Home, Os
 from pyinfra.operations import files
 
-from util import sudoers_template
+from util import sudoers_template, template_paths
 
 darwin = host.get_fact(Os) == 'Darwin'
 
@@ -47,8 +47,7 @@ files.directory(
 
 sudoers_template(
     name='sudoers for openconnect',
-    src='templates/sudoers-openconnect.j2',
-    dest='/etc/sudoers.d/openconnect',
+    **template_paths('/etc/sudoers.d/openconnect'),
     username=getpass.getuser(),
     exec_path=host.data.openconnect_exec_path,
 )
@@ -93,18 +92,12 @@ for sub in () if not darwin else ('post-connect.d', 'post-disconnect.d'):
     )
 
 dns_scripts = (
-    (
-        ('dns-vpn', 'post-connect.d/dns-vpn'),
-        ('dns-default', 'post-disconnect.d/dns-default'),
-    )
-    if darwin
-    else ()
+    ('post-connect.d/dns-vpn', 'post-disconnect.d/dns-default') if darwin else ()
 )
-for src, dst in dns_scripts:
+for dst in dns_scripts:
     files.template(
         name=f'render {dst}',
-        src=f'templates/openconnect/{src}.j2',
-        dest=f'/etc/vpnc/{dst}',
+        **template_paths(f'/etc/vpnc/{dst}'),
         mode='644',
         profiles=profiles,
         debug=debug,

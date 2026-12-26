@@ -5,21 +5,25 @@
 # managed keys below are merged over it and everything else is kept. Keys
 # are replaced whole, so a nested key dropped from this list (an env
 # variable) leaves the file on the next apply. Two exceptions:
-# permissions.allow stays local, and the deny lists keep local
-# restrictions too while removing managed paths for the other OS and those
-# listed in agents.retired_deny_paths: a path only dropped from deny_paths
-# would stay, since nothing tells it apart from a local restriction.
+# permissions.allow and sandbox.filesystem.allowWrite keep local entries and
+# add read and write access to the agent inbox, so a reviewing session can
+# publish its reports there. The deny lists keep local restrictions and
+# remove managed paths for the other OS or listed in
+# agents.retired_deny_paths. A path dropped
+# from deny_paths alone would be indistinguishable from a local restriction.
 # Anything else Claude Code writes inside a managed key (a plugin toggled
 # in /plugin lands in enabledPlugins) is gone on the next apply unless it
 # is added here; and a whole top-level key dropped from this list stays in
 # the file, like a /config choice, until it is deleted once by hand.
 #
-# ssh to the homelab docker host ([data.homelab] deploy_host in the private
-# toml) runs outside the sandbox: plain ssh cannot pass the sandbox proxy.
-# Only `ssh <host> ...` matches, not another host, a jump or a forward given
-# before the host, nor make targets calling ssh; the ask rule keeps every
-# such call behind a prompt even after an allow. A machine without that
-# key gets neither.
+# Plain SSH cannot use the sandbox proxy. To prompt for direct SSH to a
+# single host outside the sandbox, set ssh_host under [data.agents] in
+# the private TOML. Use an SSH alias and configure its user and port in
+# the SSH config.
+#
+# Direct `go test` runs need Unix sockets for local test servers. Test code
+# runs with the user's full permissions outside the sandbox. Give each
+# sandbox exception a matching ask rule so a local allow cannot skip the prompt.
 #
 # The caveman marketplace is not pinned; third-party marketplaces do not
 # auto-update, so it moves on `/plugin marketplace update caveman`.
@@ -47,14 +51,35 @@
 {{- end }}
 {{- end }}
 {{- end }}
-{{- $sshCommands := list }}
-{{- $sshRules := list }}
-{{- with dig "homelab" "deploy_host" "" . }}
-{{- $sshCommands = list (printf "ssh %s *" .) }}
-{{- $sshRules = list (printf "Bash(ssh %s *)" .) }}
+{{- /* Permission rules use // for absolute paths, sandbox paths are plain.
+       On macOS both the requested path and the target of the /tmp symlink
+       must be covered. Edit covers the Write and Edit tools; the sandbox
+       entry lets Bash create files there. */}}
+{{- $inboxDirs := list "/tmp/agent" }}
+{{- if eq .chezmoi.os "darwin" }}
+{{- $inboxDirs = append $inboxDirs "/private/tmp/agent" }}
+{{- end }}
+{{- $inbox := list }}
+{{- range $inboxDirs }}
+{{- $inbox = append $inbox (printf "Read(/%s/**)" .) }}
+{{- $inbox = append $inbox (printf "Edit(/%s/**)" .) }}
+{{- end }}
+{{- $excludedCommands := list "go test *" }}
+{{- with dig "ssh_host" "" .agents }}
+{{- if not (regexMatch "^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$" .) }}
+{{- fail "agents.ssh_host must be one literal SSH host or alias" }}
+{{- end }}
+{{- $excludedCommands = append $excludedCommands (printf "ssh %s *" .) }}
+{{- end }}
+{{- $askRules := list }}
+{{- range $excludedCommands }}
+{{- $askRules = append $askRules (printf "Bash(%s)" .) }}
 {{- end }}
 jq -n '[inputs] | (.[0] // {}) as $current | $current + $managed |
-    (if $current.permissions.allow then .permissions.allow = $current.permissions.allow else . end) |
+    ($current.permissions.allow // []) as $localAllow |
+    .permissions.allow = ($localAllow + ($managed.permissions.allow - $localAllow)) |
+    ($current.sandbox.filesystem.allowWrite // []) as $localWrite |
+    .sandbox.filesystem.allowWrite = ($localWrite + ($managed.sandbox.filesystem.allowWrite - $localWrite)) |
     .permissions.deny = ((($current.permissions.deny // []) + $managed.permissions.deny | unique) - $otherRules) |
     .sandbox.filesystem.denyRead = ((($current.sandbox.filesystem.denyRead // []) + $managed.sandbox.filesystem.denyRead | unique) - $otherPaths) |
     .sandbox.filesystem.denyWrite = ((($current.sandbox.filesystem.denyWrite // []) + $managed.sandbox.filesystem.denyWrite | unique) - $otherPaths)' \
@@ -79,7 +104,8 @@ jq -n '[inputs] | (.[0] // {}) as $current | $current + $managed |
   },
   "permissions": {
     "defaultMode": "default",
-    "ask": {{ $sshRules | toJson }},
+    "allow": {{ $inbox | toJson }},
+    "ask": {{ $askRules | toJson }},
     "deny": {{ $rules | toJson }}
   },
   "sandbox": {
@@ -87,9 +113,10 @@ jq -n '[inputs] | (.[0] // {}) as $current | $current + $managed |
     "autoAllowBashIfSandboxed": false,
     "allowUnsandboxedCommands": false,
     "failIfUnavailable": true,
-    "excludedCommands": {{ $sshCommands | toJson }},
+    "excludedCommands": {{ $excludedCommands | toJson }},
     "filesystem": {
       "disabled": false,
+      "allowWrite": {{ $inboxDirs | toJson }},
       "denyRead": {{ $paths | toJson }},
       "denyWrite": {{ $paths | toJson }}
     }

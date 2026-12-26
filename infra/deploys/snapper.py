@@ -1,7 +1,7 @@
 from pyinfra.context import host
 from pyinfra.operations import files, server, systemd
 
-from util import block_with_diff
+from util import block_with_diff, file_paths, template_paths
 
 # --- /etc/snapper/configs/<name> options ---
 
@@ -19,8 +19,7 @@ for key, value in host.data.snapper_conf_options.items():
 
 files.template(
     name='render /etc/snap-pac.ini',
-    src='templates/snapper/snap-pac.ini.j2',
-    dest='/etc/snap-pac.ini',
+    **template_paths('/etc/snap-pac.ini'),
     important_packages=host.data.snap_pac_important_packages,
     mode='644',
     _sudo=True,
@@ -36,8 +35,7 @@ files.directory(
 
 override = files.put(
     name='render snapper-cleanup.timer override',
-    src='templates/snapper/cleanup-timer-override.conf',
-    dest='/etc/systemd/system/snapper-cleanup.timer.d/override.conf',
+    **file_paths('/etc/systemd/system/snapper-cleanup.timer.d/override.conf'),
     mode='644',
     _sudo=True,
 )

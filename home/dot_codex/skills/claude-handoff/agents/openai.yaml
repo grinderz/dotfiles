@@ -1,0 +1,4 @@
+interface:
+  display_name: "Claude Handoff"
+  short_description: "Coordinate live file reviews with an open Claude session"
+  default_prompt: "Use $claude-handoff to start a live review with my open Claude Code session and handle follow-up rounds after I pass the first task path."
