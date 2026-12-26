@@ -1,5 +1,5 @@
 from pyinfra.context import host
-from pyinfra.facts.server import Home
+from pyinfra.facts.server import Command, Home
 from pyinfra.operations import files, systemd
 
 from util import chezmoi_data, file_paths, template_paths
@@ -172,12 +172,17 @@ if _cal:
         present=False,
     )
 
-# seat management for the sway session (sway runs as plain user via seatd)
+# Sway uses logind with polkit. Keep the seatd package for wlroots' libseat.
+# pyinfra treats a failed service as stopped, so clear its failure explicitly.
+seatd_state = host.get_fact(
+    Command, command='systemctl show --property=ActiveState --value seatd.service'
+)
 systemd.service(
-    name='enable and start seatd',
+    name='disable and stop seatd',
     service='seatd',
-    enabled=True,
-    running=True,
+    enabled=False,
+    running=False,
+    command='reset-failed' if seatd_state == 'failed' else None,
     _sudo=True,
 )
 
