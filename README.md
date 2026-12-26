@@ -788,7 +788,9 @@ active configuration before removing obsolete entries.
   the first line of its header and its usage line), `fish-sheet`
   (abbreviations live, the functions with their descriptions, fzf's
   keys) and `task-sheet` (reports and contexts as taskwarrior reports
-  them) — all read from what is installed, nothing to keep in step.
+  them) — all read from what is installed. The `nvim -d` entry
+  (`nvim-diff-sheet`) lists Neovim's built-in diff keys, including how
+  to get and put changes by buffer number in a three-way merge.
   `cliphist` (clipboard history, text and images: two `wl-paste --watch`
   execs in the sway config feed it, `$mod+c` is `clip-history`, the
   list through `menu-pick`; `pass -c` goes through `pass-scrub`, which
