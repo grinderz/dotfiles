@@ -6,8 +6,10 @@ cyrus-sasl-xoauth2-git
 datagrip
 datagrip-jre
 davmail
+flclashx-bin
 forgit
 freeze-bin
+git-statuses
 goland
 goland-jre
 helium-browser-bin
@@ -22,6 +24,7 @@ openshift-client-bin
 pkg_scripts
 proton-authenticator-bin
 pycharm
+pyinfra
 shellcheck-bin
 signed
 sublime-merge
@@ -29,5 +32,6 @@ sublime-text-4
 systemd-oomd-defaults
 tokyonight-gtk-theme-storm-git
 usign
+waterfox-bin
 yay-bin
 yubico-authenticator-bin

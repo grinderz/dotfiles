@@ -1,10 +1,10 @@
 bluetooth.service
+flclashx-helper.service
 getty@.service
 iwd.service
 limine-snapper-sync.service
 nftables.service
 power-profiles-daemon.service
-seatd.service
 smartd.service
 sshd.service
 systemd-network-generator.service
@@ -13,11 +13,17 @@ systemd-oomd.service
 systemd-resolved.service
 systemd-timesyncd.service
 pcscd.socket
+systemd-factory-reset.socket
 systemd-networkd-varlink.socket
 systemd-networkd.socket
 systemd-oomd.socket
+systemd-pcrextend.socket
 systemd-resolved-monitor.socket
 systemd-resolved-varlink.socket
+systemd-storage-block.socket
+systemd-storage-fs.socket
+systemd-sysext.socket
+systemd-sysupdate.socket
 systemd-userdbd.socket
 remote-fs.target
 btrbk-resume-ssh.timer
@@ -25,5 +31,6 @@ btrbk-snapshot.timer
 btrfs-free-check.timer
 btrfs-stats-check.timer
 logrotate.timer
+man-db.timer
 paccache.timer
 snapper-cleanup.timer

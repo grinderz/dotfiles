@@ -763,7 +763,12 @@ active configuration before removing obsolete entries.
   from `[theme]` in `.chezmoidata.toml`. To move to another variant:
   swap the vendored files and the `[theme]` block, nothing else names
   a colour
-* **sway session** (chezmoi) — packages: `kanshi` (output profiles),
+* **sway session** (chezmoi) — Sway starts from tty1 and uses
+  `systemd-logind` with `polkit` for access to graphics and input devices.
+  Keep the `seatd` package for `libseat`. The systemd deploy disables and
+  stops `seatd.service`. If Sway still uses that daemon, log out of Sway
+  before running the deploy from another TTY.
+  Packages include `kanshi` (output profiles),
   `swayidle`/`swaylock`, `waybar`, `mako` (no sound of its own: its
   `on-notify` plays the freedesktop theme through `pw-play`,
   `sound-theme-freedesktop` — `message.oga` by default, the instant-message

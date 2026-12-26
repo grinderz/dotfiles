@@ -1,9 +1,12 @@
 7zip
+acpi_call
+acpi_call-lts
 aerc
 alsa-utils
 amd-ucode
 amdgpu_top
 android-tools
+ansible
 apk-tools
 argocd
 asciinema
@@ -23,6 +26,8 @@ btrbk
 btrfs-progs
 calc
 chezmoi
+chromium
+cifs-utils
 cliphist
 compsize
 dante
@@ -51,7 +56,6 @@ foot-terminfo
 fuzzel
 fwupd
 fzf
-gfold
 git
 git-cliff
 git-delta
@@ -65,6 +69,7 @@ gpu-screen-recorder
 gum
 helm
 htop
+httpie
 imagemagick
 impala
 iperf3
@@ -79,6 +84,7 @@ kubectl
 kubectx
 libfido2
 libheif
+librewolf
 libva-utils
 limine
 linux
@@ -103,6 +109,7 @@ noto-fonts-emoji
 nvchecker
 nvme-cli
 obsidian
+openai-codex
 openconnect
 openssh
 openvpn
@@ -133,6 +140,7 @@ poppler-data
 power-profiles-daemon
 pwgen
 python-aiohttp-oauthlib
+python-cyclopts
 python-gobject
 python-httpx
 python-pyte
@@ -148,6 +156,7 @@ rtkit
 satty
 slurp
 smartmontools
+smbclient
 snap-pac
 snapper
 socat
