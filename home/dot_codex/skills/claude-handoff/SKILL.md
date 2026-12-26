@@ -19,7 +19,7 @@ Use only local files in the agreed exchange. Never start, resume or control Clau
 
 Only when the user needs to relay a file to Claude, send a standalone progress message with three parts in this order.
 
-1. Use the heading `## 🟧🟧🟧 ПЕРЕДАЙТЕ CLAUDE`.
+1. Use the heading `## 🟧🟧🟧 SEND TO CLAUDE`.
 2. Put the actual absolute task path alone in a fenced code block so it can be copied directly.
 3. Add one short reminder, e.g. “Скопируйте этот путь один раз в открытую сессию Claude Code.”
 
