@@ -1,10 +1,11 @@
 from pyinfra.context import host
 from pyinfra.operations import files, systemd
 
+from util import template_paths
+
 conf = files.template(
     name='render /etc/nftables.conf',
-    src='templates/nftables.conf.j2',
-    dest='/etc/nftables.conf',
+    **template_paths('/etc/nftables.conf'),
     nftables_open_tcp=host.data.nftables_open_tcp,
     nftables_open_udp=host.data.nftables_open_udp,
     mode='644',

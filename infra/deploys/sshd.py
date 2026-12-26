@@ -1,9 +1,10 @@
 from pyinfra.operations import files, systemd
 
+from util import file_paths
+
 conf = files.put(
     name='sshd: key-only auth drop-in',
-    src='templates/sshd_config.d/10-no-password-auth.conf',
-    dest='/etc/ssh/sshd_config.d/10-no-password-auth.conf',
+    **file_paths('/etc/ssh/sshd_config.d/10-no-password-auth.conf'),
     user='root',
     group='root',
     mode='644',

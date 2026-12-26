@@ -3,8 +3,8 @@
 # access. Filesystem- and encryption-specific packages (btrfs-progs,
 # snapper, snap-pac, e2fsprogs, cryptsetup) are appended by
 # bootstrap.sh based on what disk-prep actually built.
-# Everything else arrives via `pacman -S` from the pacman
-# deploy or by hand (packages-native.txt is the full reference set).
+# Install remaining packages manually before running the relevant deploys.
+# packages-native.txt is the full reference set.
 base
 base-devel
 linux

@@ -1,6 +1,8 @@
 from pyinfra.context import host
 from pyinfra.operations import files
 
+from util import file_paths, template_paths
+
 keep = int(host.data.bootbackup_keep)
 # head -n -0 would print (and rm) everything
 assert keep >= 1, 'bootbackup_keep must be >= 1'
@@ -13,8 +15,7 @@ files.directory(
 
 files.put(
     name='render 00-check-boot.hook',
-    src='templates/pacman-hooks/00-check-boot.hook',
-    dest='/etc/pacman.d/hooks/00-check-boot.hook',
+    **file_paths('/etc/pacman.d/hooks/00-check-boot.hook'),
     mode='644',
     _sudo=True,
 )
@@ -26,8 +27,7 @@ mirror_mountpoint = host.data.get('bootmirror_mountpoint')
 if mirror_mountpoint:
     files.template(
         name='render 96-bootmirror.hook',
-        src='templates/pacman-hooks/96-bootmirror.hook.j2',
-        dest='/etc/pacman.d/hooks/96-bootmirror.hook',
+        **template_paths('/etc/pacman.d/hooks/96-bootmirror.hook'),
         mirror_mountpoint=mirror_mountpoint,
         mode='644',
         _sudo=True,
@@ -37,8 +37,7 @@ if mirror_mountpoint:
     # transactions; its post.d hooks are the only reliable trigger there
     files.template(
         name='render boot hook 95-bootmirror-snapshots',
-        src='templates/boot-hooks/95-bootmirror-snapshots.j2',
-        dest='/etc/boot/hooks/post.d/95-bootmirror-snapshots',
+        **template_paths('/etc/boot/hooks/post.d/95-bootmirror-snapshots'),
         mirror_mountpoint=mirror_mountpoint,
         mode='755',
         _sudo=True,

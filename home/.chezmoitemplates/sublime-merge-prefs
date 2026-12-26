@@ -4,6 +4,8 @@
 {
 	"update_check": false,
 	"theme": "Merge Dark.sublime-theme",
-	"trim_trailing_white_space_on_save": true{{ with (get . "font_size") }},
-	"font_size": {{ . }}{{ end }}
+	"trim_trailing_white_space_on_save": true,
+	"side_bar_layout": "tabs",{{ with (get . "font_size") }}
+	"font_size": {{ . }},{{ end }}
 }
+{{- /* Match Sublime Merge's trailing comma and single newline supplied by the caller. */ -}}

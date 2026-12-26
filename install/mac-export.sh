@@ -50,7 +50,7 @@ for app in /Applications/*.app; do
     # sf-symbols): its token is the app name in cask spelling
     if [ -z "$token" ]; then
         guess=$(printf '%s' "${name%.app}" | tr '[:upper:] ' '[:lower:]-')
-        printf '%s\n' "$tokens" | grep -qx -- "$guess" && token=$guess
+        grep -qx -- "$guess" <<<"$tokens" && token=$guess
     fi
     if [ -n "$token" ]; then
         origin="cask $token"

@@ -2,7 +2,7 @@ from pyinfra.context import host
 from pyinfra.facts.server import Home
 from pyinfra.operations import files, systemd
 
-from util import chezmoi_data
+from util import chezmoi_data, file_paths, template_paths
 
 files.directory(
     name='ensure /etc/systemd/journald.conf.d',
@@ -12,8 +12,7 @@ files.directory(
 
 journald_conf = files.template(
     name='render journald.conf.d/00-journal-size.conf',
-    src='templates/journald.conf.d/00-journal-size.conf.j2',
-    dest='/etc/systemd/journald.conf.d/00-journal-size.conf',
+    **template_paths('/etc/systemd/journald.conf.d/00-journal-size.conf'),
     journal_system_max_use=host.data.systemd_journal_system_max_use,
     mode='644',
     _sudo=True,
@@ -43,16 +42,14 @@ files.directory(
 
 resolved_conf = files.put(
     name='install resolved.conf.d/00-no-llmnr.conf',
-    src='templates/resolved.conf.d/00-no-llmnr.conf',
-    dest='/etc/systemd/resolved.conf.d/00-no-llmnr.conf',
+    **file_paths('/etc/systemd/resolved.conf.d/00-no-llmnr.conf'),
     mode='644',
     _sudo=True,
 )
 
 no_fallback_dns = files.put(
     name='install resolved.conf.d/00-no-fallback-dns.conf',
-    src='templates/resolved.conf.d/00-no-fallback-dns.conf',
-    dest='/etc/systemd/resolved.conf.d/00-no-fallback-dns.conf',
+    **file_paths('/etc/systemd/resolved.conf.d/00-no-fallback-dns.conf'),
     mode='644',
     _sudo=True,
 )
@@ -202,8 +199,7 @@ files.directory(
 
 logind_conf = files.template(
     name='render logind.conf.d/00-power-key.conf',
-    src='templates/logind.conf.d/00-power-key.conf.j2',
-    dest='/etc/systemd/logind.conf.d/00-power-key.conf',
+    **template_paths('/etc/systemd/logind.conf.d/00-power-key.conf'),
     handle_power_key=host.data.systemd_handle_power_key,
     mode='644',
     _sudo=True,
@@ -211,8 +207,7 @@ logind_conf = files.template(
 
 inhibit_delay = files.put(
     name='install logind.conf.d/10-inhibit-delay.conf',
-    src='templates/logind.conf.d/10-inhibit-delay.conf',
-    dest='/etc/systemd/logind.conf.d/10-inhibit-delay.conf',
+    **file_paths('/etc/systemd/logind.conf.d/10-inhibit-delay.conf'),
     mode='644',
     _sudo=True,
 )
@@ -264,8 +259,7 @@ files.directory(
 
 iwd_conf = files.put(
     name='install iwd/main.conf',
-    src='templates/iwd/main.conf',
-    dest='/etc/iwd/main.conf',
+    **file_paths('/etc/iwd/main.conf'),
     mode='644',
     _sudo=True,
 )

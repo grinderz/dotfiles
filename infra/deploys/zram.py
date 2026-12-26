@@ -1,12 +1,13 @@
 from pyinfra.context import host
 from pyinfra.operations import files, systemd
 
+from util import template_paths
+
 device = host.data.zram_device
 
 conf = files.template(
     name='render /etc/systemd/zram-generator.conf',
-    src='templates/zram-generator.conf.j2',
-    dest='/etc/systemd/zram-generator.conf',
+    **template_paths('/etc/systemd/zram-generator.conf'),
     device=device,
     mode='644',
     _sudo=True,

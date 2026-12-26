@@ -97,7 +97,7 @@ else
     before=$(aerospace list-workspaces --monitor all --visible \
         --format '%{workspace}|%{monitor-id}')
     aerospace move-node-to-workspace --window-id "$id" "$scratch_ws"
-    if aerospace list-workspaces --monitor all --visible | grep -qx "$scratch_ws"; then
+    if aerospace list-workspaces --monitor all --visible | grep -x "$scratch_ws" >/dev/null; then
         smon=$(aerospace list-workspaces --monitor all --format '%{workspace}|%{monitor-id}' \
             | awk -F'|' -v s="$scratch_ws" '$1 == s { print $2; exit }')
         prev=$(awk -F'|' -v m="$smon" '$2 == m { print $1; exit }' <<<"$before")

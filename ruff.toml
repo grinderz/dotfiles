@@ -1,6 +1,5 @@
-# without a floor ruff assumes an old python where tomllib (3.11+,
-# util.py) is not stdlib and mis-sorts it as third-party
-target-version = "py312"
+# Keep imports and syntax checks aligned with the workstation Python floor.
+target-version = "py314"
 
 [format]
 quote-style = "single"

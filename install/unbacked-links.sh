@@ -193,14 +193,27 @@ done
 # record link <path> <target> | record subvol <path>; both relative, the
 # path to $HOME and the target to ~/.unbacked. One line per path and kind.
 record() {
-    local line
+    local line tmp
     line=$(printf '%s\t%s' "$1" "$2")
     [ $# -ge 3 ] && line+=$'\t'$3
-    mkdir -p "$(dirname "$RECORD")" || return 1
-    {
-        [ -f "$RECORD" ] && awk -F'\t' -v k="$1" -v r="$2" '!($1 == k && $2 == r)' "$RECORD"
-        printf '%s\n' "$line"
-    } | sort -u > "$RECORD.tmp" && mv "$RECORD.tmp" "$RECORD"
+    if ! mkdir -p "$(dirname "$RECORD")" || ! tmp=$(mktemp "$RECORD.XXXXXXXX"); then
+        warn "could not prepare $RECORD for $2"
+        return 1
+    fi
+    # Keep the existing layout if reading it, sorting or publishing fails.
+    if ! (
+        set -o pipefail
+        {
+            if [ -e "$RECORD" ]; then
+                awk -F'\t' -v k="$1" -v r="$2" '!($1 == k && $2 == r)' "$RECORD" || exit 1
+            fi
+            printf '%s\n' "$line"
+        } | sort -u > "$tmp"
+    ) || ! mv -T "$tmp" "$RECORD"; then
+        rm -f "$tmp"
+        warn "could not record $2 in $RECORD"
+        return 1
+    fi
 }
 
 # Drop whatever is recorded for a path; true when there was something.
@@ -212,14 +225,28 @@ forget_path() {
 
 # --- the live layout ------------------------------------------------------
 
+# Keep the store path even if the store itself links to another disk.
+link_target() {
+    case "$2" in
+        /*) realpath -ms -- "$2" ;;
+        *) realpath -ms -- "${1%/*}/$2" ;;
+    esac
+}
+
 # Every symlink in $HOME that resolves into ~/.unbacked, as the map format.
 # -xdev keeps the walk on @home; symlinks are never followed, so ~/.unbacked
 # itself is not descended into. Depth 3 covers .local/share/<x>.
 scan_layout() {
-    local rel target
+    local rel raw target
     cd "$HOME" || return 1
-    find . -maxdepth 3 -xdev -type l -printf '%P\n' 2> /dev/null | while read -r rel; do
-        target=$(readlink -f "$rel") || continue
+    find . -maxdepth 3 -xdev -path ./.unbacked -prune -o -type l -printf '%P\t%l\n' 2> /dev/null |
+    while IFS=$'\t' read -r rel raw; do
+        target=$(link_target "$HOME/$rel" "$raw") || continue
+        # Preserve indirect links through other locations in $HOME.
+        case "$target" in
+            "$UNBACKED"/*) ;;
+            *) target=$(readlink -f "$rel") || continue ;;
+        esac
         case "$target" in
             "$UNBACKED"/*) printf '%s\t%s\n' "$rel" "${target#"$UNBACKED"/}" ;;
         esac
@@ -276,13 +303,16 @@ busy() {
 # --- moving and linking ---------------------------------------------------
 
 # Comparison of a finished copy: rsync in dry-run mode prints a line per
-# difference in size, mtime, mode, owner, hard links, ACLs or xattrs, so
-# silence means the two trees match. It does not reread the contents; a
-# single file is compared byte for byte.
+# difference in size, mtime, mode, owner, hard links, ACLs or xattrs.
+# Empty output means a match only when rsync succeeded. It does not reread
+# the contents. A single file is compared byte for byte.
 verified() {
     local src=$1 dst=$2 out
     if [ -d "$src" ]; then
-        out=$(rsync -aHAXn --delete --itemize-changes "$src/" "$dst/")
+        if ! out=$(rsync -aHAXn --delete --itemize-changes "$src/" "$dst/"); then
+            warn "rsync could not verify $src against $dst"
+            return 1
+        fi
         [ -z "$out" ] && return 0
         warn "verification failed for $src:"$'\n'"$out"
         return 1
@@ -320,10 +350,24 @@ in_use() {
     return 0
 }
 
+# A symlink in a parent redirects the copy before the final component is
+# checked. Never move data or create a missing store through such a path.
+check_store_parents() {
+    local parent=${1%/*}
+    while [[ $parent == "$UNBACKED"/* ]]; do
+        if [ -L "$parent" ]; then
+            warn "unsafe destination symlink $parent — left alone"
+            return 1
+        fi
+        parent=${parent%/*}
+    done
+}
+
 # The clone every change starts with: if it cannot be made, nothing else has
 # happened yet.
 keep_backup() {
     local src=$1 backup=$2
+    check_store_parents "$backup" || return 1
     if ! mkdir -p "$(dirname "$backup")" || ! cp -a --reflink=auto "$src" "$backup" \
         || ! verified "$src" "$backup"; then
         warn "backup of $src to $backup failed, nothing changed"
@@ -334,26 +378,45 @@ keep_backup() {
 }
 
 move_then_link() {
-    local src=$1 dst=$2 backup
+    local src=$1 dst=$2 backup parent tmp entry empty=0
+    if [ -d "$dst" ]; then
+        if ! entry=$(find "$dst" -mindepth 1 -maxdepth 1 -print -quit); then
+            warn "could not inspect $dst — left alone"
+            return 1
+        fi
+        if [ -n "$entry" ]; then
+            warn "$src holds data but $dst already exists and is not empty — resolve by hand"
+            return 1
+        fi
+        empty=1
+    fi
     backup="$BACKUPS/$STAMP/${src#"$HOME"/}"
     printf 'move   %s -> %s  (%s)\n' "$src" "$dst" "$(du -sh "$src" | cut -f1)"
     in_use "$src" && return 1
 
     if [ "$apply" != 1 ]; then
-        printf '  would: clone to %s, cp -a --reflink=auto, verify, rm -rf, ln -s\n' "$backup"
+        printf '  would: clone to %s, cp -a --reflink=auto, move into place, verify, rm -rf, ln -s\n' "$backup"
         return 0
     fi
 
     keep_backup "$src" "$backup" || return 1
 
-    if ! mkdir -p "$(dirname "$dst")"; then
-        warn "could not create $(dirname "$dst")"
+    parent=$(dirname "$dst")
+    if ! mkdir -p "$parent" || ! tmp=$(mktemp -d "$parent/.unbacked.XXXXXXXX"); then
+        warn "could not prepare a copy under $parent"
         return 1
     fi
-    if ! cp -a --reflink=auto "$src" "$dst"; then
-        warn "copy of $src failed"
+    # Another process can create the target while the backup or copy runs.
+    # Publish on the same filesystem. mv -n may report success on a skip,
+    # so the copy must have left the temporary directory.
+    if ! cp -a --reflink=auto "$src" "$tmp/copy" \
+        || { [ "$empty" = 1 ] && ! rmdir "$dst"; } \
+        || ! mv -nT "$tmp/copy" "$dst" || [ -e "$tmp/copy" ]; then
+        rm -rf --one-file-system "$tmp"
+        warn "could not copy $src into place at $dst"
         return 1
     fi
+    rmdir "$tmp"
     if ! verified "$src" "$dst"; then
         warn "$src left untouched, copy is at $dst"
         return 1
@@ -386,15 +449,22 @@ handle() {
         return 0
     fi
 
+    # A missing source only needs a link to the existing store. The
+    # store can itself point at a directory on another disk. Never
+    # move data through such a link or accept a dangling destination.
+    if [ -e "$src" ] || [ ! -d "$dst" ]; then
+        check_store_parents "$dst" || return 1
+    fi
+    if [ -L "$dst" ] && { [ -e "$src" ] || [ ! -d "$dst" ]; }; then
+        warn "unsafe destination symlink $dst — left alone"
+        return 1
+    elif [ -e "$dst" ] && [ ! -d "$dst" ]; then
+        warn "$dst is not a directory — left alone"
+        return 1
+    fi
     if [ ! -e "$src" ]; then
         link_only "$src" "$dst"
     else
-        if [ -e "$dst" ] && [ -n "$(find "$dst" -mindepth 1 -maxdepth 1 -print -quit 2> /dev/null)" ]; then
-            warn "$src holds data but $dst already exists and is not empty — resolve by hand"
-            return 0
-        fi
-        [ "$apply" = 1 ] && [ -d "$dst" ] && rmdir "$dst"
-
         move_then_link "$src" "$dst"
     fi
     [ "$apply" = 1 ] && [ -L "$src" ] && record link "$rel" "$sub"
@@ -559,7 +629,7 @@ restore_path() {
 # --- the whole layout -----------------------------------------------------
 
 # Every symlink that points into ~/.unbacked, at any depth, inside nested
-# subvolumes too: "live<TAB>link<TAB>resolved target" or, when the target is
+# subvolumes too: "live<TAB>link<TAB>store path" or, when the target is
 # gone, "dead<TAB>link<TAB>where it points". A link that merely reaches into
 # an already linked tree (the uv tool shims) is left out, as in scan_layout.
 layout_links() {
@@ -567,17 +637,13 @@ layout_links() {
     { printf '%s\n' "$HOME"; subvols_under "$HOME"; } | while read -r root; do
         find "$root" -xdev -path "$UNBACKED" -prune -o -type l -printf '%p\t%l\n' 2> /dev/null
     done | awk -F'\t' '$2 ~ /(^|\/)\.unbacked(\/|$)/' | while IFS=$'\t' read -r p raw; do
-        case "$raw" in
-            /*) abs=$raw ;;
-            *) abs=$(dirname "$p")/$raw ;;
-        esac
-        abs=$(realpath -ms -- "$abs")
+        abs=$(link_target "$p" "$raw") || continue
         case "$abs" in
             "$UNBACKED"/*) ;;
             *) continue ;;
         esac
         if [ -e "$p" ]; then
-            printf 'live\t%s\t%s\n' "$p" "$(readlink -f "$p")"
+            printf 'live\t%s\t%s\n' "$p" "$abs"
         else
             printf 'dead\t%s\t%s\n' "$p" "$abs"
         fi

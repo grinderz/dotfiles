@@ -1,17 +1,17 @@
 # Reproducible install
 
-Rebuilds the machine from blank disks to the state managed by this
-repo with three plain scripts — no installer framework. (An archinstall
-variant was prototyped first and dropped: our layout — ESP on a usb
-stick, an untouched swap-reserve partition, 25 flat btrfs subvolumes,
-LUKS invisible to `pre_mounted_config` — pushed all the real work out
-of it anyway, leaving only pacstrap+locale+user, which is this script.)
+The Arch Linux installer prepares storage and brings up a bootable system.
+Use pyinfra and chezmoi for the remaining workstation configuration.
+For [macOS](#macos), start from a working system and use the package
+exports and validation scripts.
 
-Everything here is the linux machine, except what carries a `mac-`
-prefix and `export/mac/`: the mac has no disks to prepare, so its part
-is the exports and their check alone (section at the end).
+An early `archinstall` prototype needed separate scripts to put the EFI
+system partition on a USB stick, preserve a partition reserved for swap
+and create 25 flat Btrfs subvolumes. Its `pre_mounted_config` could not
+see the existing LUKS mapping. The prototype used `archinstall` only for
+`pacstrap`, locale setup and user creation. `bootstrap.sh` now handles all three.
 
-Split of responsibility:
+The Arch installation is split into these steps.
 
 * `disk-prep.sh` — LUKS2, btrfs, the subvolume scheme from
   `export/subvolumes.map`, everything mounted under /mnt
@@ -26,25 +26,61 @@ Split of responsibility:
 
 ## Order
 
-On the arch ISO with the repo checked out:
+Use an Arch ISO with the repository checked out. These steps install a
+new system. **The disk preparation script formats the selected partitions,
+including the EFI partition.** Skip it when recovering an existing system.
+
+For an existing partition table, identify the root and EFI partitions
+with `lsblk -o NAME,TYPE,SIZE,MODEL,FSTYPE,PARTUUID,MOUNTPOINTS`. For blank
+disks, see the separate whole-disk example below.
+
+For the two-partition layout, replace both placeholders with the verified
+PARTUUIDs and choose the login, hostname and IANA time zone. Clear previous
+disk selections so they cannot trigger repartitioning or select an extra
+home device. Keep the same shell for the installation.
+
+```sh
+unset ROOT_DISK BOOT_DISK HOME_DISK HOME_PART
+export ROOT_PART=/dev/disk/by-partuuid/REPLACE_ROOT_PARTUUID
+export BOOT_PART=/dev/disk/by-partuuid/REPLACE_EFI_PARTUUID
+export NEW_USER=example NEW_HOSTNAME=example-host TIMEZONE=Etc/UTC
+lsblk -o NAME,TYPE,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS "$ROOT_PART" "$BOOT_PART"
+```
+
+Stop if either path is missing or the devices are not two distinct,
+unmounted partitions that you intend to format.
+
+Run each step separately. Continue only after a successful exit and
+verify the mounts under `/mnt` before bootstrapping.
 
 ```sh
 cd install
-ROOT_PART=/dev/nvme0n1p2 BOOT_PART=/dev/sda1 NEW_USER=<user> ./disk-prep.sh
-NEW_USER=<user> NEW_HOSTNAME=<host> TIMEZONE=<Area/City> ./bootstrap.sh
+: "${ROOT_PART:?}" "${BOOT_PART:?}" "${NEW_USER:?}" "${NEW_HOSTNAME:?}" "${TIMEZONE:?}"
+./disk-prep.sh
+findmnt --submounts /mnt
+./bootstrap.sh
 cp -r . /mnt/root/install
-NEW_USER=<user> arch-chroot /mnt /root/install/post-install.sh
+NEW_USER="$NEW_USER" arch-chroot /mnt /root/install/post-install.sh
 reboot
 ```
 
-After the reboot — the normal bootstrap from the top-level README:
-copy `~/.config/chezmoi/chezmoi.toml`, run every pyinfra deploy, then
-`make dotfiles.apply`, then `./unbacked-links.sh --apply` (section
-below), then the per-deploy one-time notes (fido2 enrollment, u2f_keys,
-boot mirror stick, LUKS header backup).
+After rebooting, follow the [workstation bootstrap](../README.md#bootstrap-of-a-new-machine).
+Restore the Syncthing folder and its private TOML link, review the
+required pyinfra deploys and apply user configuration as the regular
+user. Check the per-deploy notes for authentication, backup and boot-mirror
+setup.
 
-All private values (user, hostname, timezone, disk paths) are env
-vars — nothing to copy or template, nothing private in this directory.
+For the Btrfs layout, verify the `~/.unbacked` mount and install `rsync`
+before moving data. From `install/`, run `./unbacked-links.sh` without
+arguments to preview the moves and links. Review the exclusions below
+before running `./unbacked-links.sh --apply`. Use `./unbacked-links.sh --check`
+to audit the recorded layout after a move or restore. Skip these steps on
+the plain ext4 layout, which has no `~/.unbacked` subvolume.
+
+For encrypted systems, verify recovery access and keep a protected
+LUKS header backup separate from the disk.
+
+Pass machine-specific settings through environment variables.
 Layout knobs live in disk-prep.sh (`NO_LUKS`, `RESERVE`, `ESP_SIZE`,
 `BTRFS_OPTS` — the mount options also become the fstab via genfstab;
 `FS=ext4` for a plain ext4 root without subvolumes, optionally with
@@ -117,12 +153,24 @@ it needs no `chezmoi apply`.
 
 On a fresh machine nothing exists yet, so `--apply` only creates targets
 and symlinks (VM-checked: a bare `$HOME` plus `~/.unbacked` reproduces
-the map exactly). Where the data is still in place — the reference
-machine — it is moved first: a backup clone, `cp -a --reflink=auto` (a
-CoW clone within the same filesystem, no extra space), an `rsync -n`
-comparison, and only then `rm -rf` plus the symlink. A path some process
-has open is skipped unless `--force`; anything unexpected is left alone
-with a warning and a non-zero exit. Re-running is a no-op.
+the map exactly). When the source is missing, the target may also be
+a symlink to an existing directory on another disk. Moving existing
+data through a destination symlink is refused.
+
+Where the data is still in place — the reference
+machine — the script first makes a backup clone. It uses
+`cp -a --reflink=auto` for the working copy in a temporary directory
+beside the destination, then renames it into place without overwriting
+an existing file. The destination must be absent or a real, empty
+directory. A failed directory inspection stops the move. On filesystems
+that support reflinks, copies on the same filesystem share data blocks
+until a write changes them.
+
+Both copies are checked before removing the source and creating the
+link. Directories use `rsync -n` to compare metadata and detect missing
+or extra entries. Single files use `cmp` for a byte-by-byte check.
+A path some process has open is skipped unless `--force`. Unexpected
+conflicts produce a warning and a non-zero exit. Re-running is a no-op.
 
 Moving a new path out, in order:
 
@@ -267,13 +315,14 @@ holds OAuth tokens; `~/.claude/projects` holds the per-project memory).
   enablement arrive with yay and the pyinfra deploys later), the
   package / mounts / permissions sections must be clean right after
   bootstrap. Non-zero exit = at least one section differed.
-* every pyinfra deploy run twice — the second run must be empty
-* `chezmoi diff` empty; boots from the usb stick via limine, LUKS
-  opens with the passphrase
+* Preview each configured pyinfra deploy after applying it. Check for
+  unexpected remaining changes.
+* Check `make dotfiles.status` from the repository root. Verify that Limine
+  boots from the selected EFI device. For LUKS, test passphrase recovery.
 
 ## Tested configurations
 
-Every knob and both entry modes were VM-validated (boot to login):
+The following combinations have been tested in a VM up to login.
 
 | FS    | LUKS      | ESP         | Extras                                   | PKG_SET |
 |-------|-----------|-------------|------------------------------------------|---------|
@@ -281,7 +330,7 @@ Every knob and both entry modes were VM-validated (boot to login):
 | ext4  | yes (×2)  | single-disk | `HOME_DISK` second disk via crypttab     | minimal |
 | btrfs | NO_LUKS   | usb stick   |                                          | minimal |
 | ext4  | NO_LUKS   | usb stick   | `RESERVE=0` (single root partition)      | minimal |
-| btrfs | yes       | single-disk | existing-partitions mode (`ROOT_PART`/`BOOT_PART`, the laptop path) over a table made by a first pass; `+C` map column inheritance | minimal |
+| btrfs | yes       | single-disk | existing-partitions mode (`ROOT_PART`/`BOOT_PART`) over a table made by a first pass; `+C` map column inheritance | minimal |
 | btrfs | yes       | usb stick   | composed package set (fs/crypto extras auto-added) + automated snapper config dance | minimal |
 
 ## VM dry run
@@ -299,7 +348,7 @@ mkdir /repo && mount -t 9p -o trans=virtio,ro repo /repo
 cp -r /repo/install /root/install && cd /root/install
 # blank disks: ROOT_DISK/BOOT_DISK partition first (reserve + root;
 # drop BOOT_DISK for a single-disk ESP layout, NO_LUKS=1 for a plain
-# root); the real laptop passes ROOT_PART/BOOT_PART to keep its table
+# root). Use ROOT_PART/BOOT_PART instead to retain an existing partition table.
 ROOT_DISK=/dev/nvme0n1 BOOT_DISK=/dev/sda RESERVE=4G NEW_USER=vmtest ./disk-prep.sh
 NEW_USER=vmtest NEW_HOSTNAME=vmtest TIMEZONE=UTC ./bootstrap.sh
 cp -r /root/install /mnt/root/install
@@ -336,17 +385,17 @@ changes.)
 
 ## macOS
 
-The mac has no disks to prepare: macOS installs itself, and what this
-repo owns sits on top. `export/mac/` is the reference for a fresh one,
-made on the mac by `make install.export.mac` (`mac-export.sh`) and
-committed from linux after a pull, like every other export:
+Use `export/mac/` as the reference for a fresh macOS installation.
+Generate it on a configured Mac with `make install.export.mac`
+(`mac-export.sh`). Review the generated files for local identifiers before
+sharing them.
 
-* `Brewfile` — `brew bundle dump`: taps, formulae, casks, go and uv
-  tools. No VS Code extensions: editor state is not dotfiles. Three casks
-  (alacritty, ayugram, rar) come from an own tap, `homebrew-tap`:
-  Homebrew disabled the official ones on 2026-09-01 for failing the
-  Gatekeeper check. The tap's name carries the GitHub account, written
-  here as `@GITHUB_USER@`
+* `Brewfile` — taps, formulae, casks, Go and uv tools from `brew bundle
+  dump`. Editor extensions are excluded. The alacritty, ayugram and rar
+  casks use a separate `homebrew-tap`. The reference setup switched
+  to that tap after the upstream casks were disabled on 2026-09-01
+  following Gatekeeper checks. Its GitHub owner is represented by
+  `@GITHUB_USER@`.
 * `brew-services.txt` — the brew services meant to be running
 * `launch-agents.txt` — `~/Library/LaunchAgents`, to notice what third
   parties add
@@ -354,23 +403,30 @@ committed from linux after a pull, like every other export:
   `appstore` (a receipt inside the bundle) or `manual`
 * `macos-version.txt` — release and architecture
 
-A fresh mac, in order:
+On a fresh Mac, use the following order. Run repository commands from
+the root of the checkout.
 
-1. Xcode command line tools (`xcode-select --install`), then Homebrew.
-2. Clone the dotfiles, then feed brew the Brewfile with the account put
-   back:
-   `sed 's/@GITHUB_USER@/<account>/' install/export/mac/Brewfile | brew bundle --file=-`.
-   Karabiner-Elements is a pkg: run it in a real terminal, it asks for
-   sudo. The three unsigned apps from the own tap come out quarantined;
-   its README says how to let them start.
+1. Install Xcode command line tools (`xcode-select --install`), set up
+   Homebrew and clone the repository.
+2. Check the taps and replace `ACCOUNT` in the command below with the
+   intended tap owner. Run it in an interactive terminal since the
+   Karabiner-Elements installer needs sudo. Review any quarantined
+   applications and the tap's documentation before first launch.
+
+   ```sh
+   sed 's/@GITHUB_USER@/ACCOUNT/g' install/export/mac/Brewfile | brew bundle --file=-
+   ```
+
 3. The `appstore` lines of `applications.txt` from the App Store by hand,
    the `manual` ones from their vendors.
-4. chezmoi init and apply (top-level README), then `brew services start`
-   for each line of `brew-services.txt`.
-5. The pyinfra macOS deploys (`infra/macos.py`, openconnect).
-6. The macOS window manager section of the top-level README: the
-   Accessibility and Screen Recording grants, and the swipe daemon built
-   from the fork.
+4. Follow the [workstation bootstrap](../README.md#bootstrap-of-a-new-machine)
+   to set a stable hostname, restore the private configuration and run
+   chezmoi. Check `brew services list` against `brew-services.txt` and
+   use `brew services start NAME` for each required service.
+5. Review the macOS pyinfra deploys (`infra/macos.py`, openconnect).
+6. Complete the [window manager setup](../README.md#macos-window-manager-and-bar),
+   including Accessibility and Screen Recording permissions and the
+   optional swipe daemon.
 7. `make install.validate.mac` (`mac-validate.sh`): runs the export into
    a temporary directory and diffs every file against `export/mac/`, so a
    missing formula shows as `<` and an extra one as `>`.

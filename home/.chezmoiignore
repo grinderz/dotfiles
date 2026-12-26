@@ -1,6 +1,7 @@
 {{- /* the claude wrapper only makes sense with sync roots configured */ -}}
 {{ if not (dig "claude" "sync" false .) }}
 .local/bin/claude
+.local/bin/claude-prune-sessions
 {{ end }}
 {{ if not (dig "codex" "sync" false .) }}
 .codex/sessions
@@ -143,31 +144,9 @@ Library
 .chezmoiscripts/jetbrains-vmoptions.sh
 {{ end }}
 
-# OpenWrt script configs render only with the OpenWrt inventory / the vpn
-# profile pick in the private toml
-{{ if not (hasKey . "openwrt_hosts") }}
-.config/openwrt-scripts
-{{ end }}
-{{ if not (and (hasKey . "openwrt_openconnect") (hasKey . "work")) }}
-.config/openwrt-openconnect
-{{ end }}
-
-# OpenWrt build/publish hosts render only with [data.openwrt] in the private toml
-{{ if not (hasKey . "openwrt") }}
-.config/openwrt-feed-builder
-.config/openwrt-buildroot
-{{ end }}
-
-# alerts: the notify wrapper and the Apprise config render only with
-# [data.notify] in the private toml
-{{ if not (hasKey . "notify") }}
+# The desktop notify client only needs the Apprise endpoint.
+{{ if not (dig "notify" "url" "" .) }}
 .local/bin/notify
-.config/homelab/notify
-{{ end }}
-
-# homelab deploy target renders only with [data.homelab] in the private toml
-{{ if not (hasKey . "homelab") }}
-.config/homelab
 {{ end }}
 
 # car status module renders only with [data.starline] in the private toml
@@ -177,6 +156,13 @@ Library
 
 # mail stack renders only when accounts are defined in the private toml
 {{ if not (hasKey . "mail") }}
+.msmtprc
+.config/goimapnotify
+.config/maildir-rank-addr
+.config/systemd/user/goimapnotify.service
+.config/systemd/user/maildir-rank-addr.service
+.config/systemd/user/maildir-rank-addr.timer
+.chezmoiscripts/reload-aerc.sh
 .local/bin/mail-sync
 .config/aerc
 .config/isyncrc
@@ -184,13 +170,13 @@ Library
 .config/oama
 .config/systemd/user/mbsync.service
 .config/systemd/user/mbsync.timer
-.config/systemd/user/davmail.service
 {{ end }}
 
 # davmail only bridges Exchange accounts; ewsctl talks to the same server
 {{ if not (and (hasKey . "mail") (hasKey .mail "davmail_url")) }}
 .config/davmail
 .config/ewsctl
+.config/systemd/user/davmail.service
 {{ end }}
 
 # the jira-cli wrapper needs the pass entry with the PAT

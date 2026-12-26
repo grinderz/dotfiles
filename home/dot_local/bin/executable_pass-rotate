@@ -3,8 +3,8 @@
 # the pass-cache copy, restart goimapnotify (its IDLE session was opened
 # with the old one), one mbsync / vdirsyncer run as a check of the new
 # one, list the readers that pick it up on their own (msmtp, ewsctl,
-# jira-status), name the homelab files rendered from it, and push it to
-# Bitwarden when the entry is on the pass-rbw-sync list.
+# jira-status), and push it to Bitwarden when the entry is on the
+# pass-rbw-sync list.
 # Only this machine is touched: a router or another host that reads the
 # entry is its own job. Who uses the entry is found by its name in the
 # rendered configs, so nothing here knows the accounts. Without the drop
@@ -18,9 +18,8 @@
 #   -c  store command; default is the one holding ENTRY.gpg: work, then
 #       personal, then $PASSWORD_STORE_DIR / ~/.password-store
 #
-# Runs on the Mac too: there it comes down to the pass-cache drop (the
-# login keychain copy jira-status and the homelab templates read), the
-# readers and the homelab note; the mail sections find no config and skip.
+# On the Mac, drop the login keychain copy used by jira-status. The
+# mail sections skip when their configs are absent.
 
 set -euo pipefail
 
@@ -176,14 +175,6 @@ fi
 cfg=$HOME/.local/bin/jira-status
 if [ -f "$cfg" ] && mentions "$cfg"; then
     echo "jira-status, jira: read it on the next call, nothing to do"
-fi
-
-# --- homelab files rendered at apply time -----------------------------------
-# a {{passp:ENTRY}} placeholder in the private toml is filled in by chezmoi,
-# so the rendered .env and configs keep the old secret until the next apply
-toml=$HOME/.config/chezmoi/chezmoi.toml
-if [ "$cmd" = passp ] && [ -f "$toml" ] && grep -qF "{{passp:$entry}}" "$toml"; then
-    echo "homelab: ~/.config/homelab renders it, run chezmoi apply, then deploy the stack"
 fi
 
 # --- Bitwarden --------------------------------------------------------------

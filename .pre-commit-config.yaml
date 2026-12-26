@@ -12,22 +12,19 @@ repos:
       - id: check-yaml
         exclude: '^home/.*/(symlink_|modify_)[^/]*$'
       - id: check-json
-        # the adblock feed files are JSON under another extension
-        types: [text]
-        files: '\.(json|feeds)$'
         exclude: '^home/.*/(symlink_|modify_)[^/]*$'
       - id: check-added-large-files
+        args: [--enforce-all]
       - id: check-merge-conflict
         args: ['--assume-in-merge']
       # the chezmoi source tree (home/) carries modes in file names
       # (executable_*), not in the bits, and the pyinfra templates get
       # theirs from files.template, so the shebang/mode pairing is checked
-      # outside both; OpenWrt hotplug hooks under infra/files/openwrt/etc
-      # are sourced by hotplug-call, no shebang
+      # outside those directories
       - id: check-shebang-scripts-are-executable
-        exclude: '^(home/|infra/templates/|infra/files/openwrt/etc/)'
+        exclude: '^(home/|infra/templates/)'
       - id: check-executables-have-shebangs
-        exclude: '^(home/|infra/templates/|infra/files/openwrt/etc/)'
+        exclude: '^(home/|infra/templates/)'
       - id: check-symlinks
       - id: mixed-line-ending
         args: ['--fix=no']
@@ -48,6 +45,9 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
+        # The default staged-only scan sees an empty index on a CI checkout.
+        pass_filenames: true
+        entry: bash -ec 'for path; do gitleaks dir --config .gitleaks.toml --no-banner --redact --verbose -- "$path"; done' --
 
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
@@ -56,6 +56,7 @@ repos:
 
   # a broken renovate.json silently stops the PRs
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 45.3.2
+    rev: 45.44.5
     hooks:
       - id: renovate-config-validator
+        args: [--no-global]

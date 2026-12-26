@@ -1,6 +1,6 @@
 from pyinfra.operations import files
 
-from util import block_with_diff
+from util import block_with_diff, file_paths
 
 # Only wheel members may even attempt `su` (non-wheel processes cannot
 # brute-force the root password). Login/sudo/sshd stacks live in other
@@ -32,8 +32,7 @@ for pam_file in ('su', 'su-l'):
 # module delay, straight to the password.
 files.put(
     name='install /usr/local/bin/yubikey-absent (pam gate)',
-    src='templates/pam/yubikey-absent',
-    dest='/usr/local/bin/yubikey-absent',
+    **file_paths('/usr/local/bin/yubikey-absent'),
     mode='755',
     _sudo=True,
 )

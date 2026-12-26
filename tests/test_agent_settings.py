@@ -132,13 +132,15 @@ class ConfigMergeTest(unittest.TestCase):
                 str(ROOT / 'home/.chezmoitemplates/codex-config'),
             ], text=True, input=text, stderr=subprocess.PIPE)
 
-    def claude_script(self, system='linux', retired=(), extra=None):
+    def claude_script(self, system='linux', retired=(), **agents):
+        data = {
+            'chezmoi': {'os': system},
+            'agents': {'deny_paths': DENY_PATHS, 'retired_deny_paths': list(retired), **agents},
+        }
         return subprocess.check_output([
             'chezmoi', '--config', '/dev/null', '--config-format', 'toml',
             '--source', str(ROOT / 'home'),
-            '--override-data', json.dumps({'chezmoi': {'os': system},
-                                           'agents': {'deny_paths': DENY_PATHS, 'retired_deny_paths': list(retired)},
-                                           **(extra or {})}),
+            '--override-data', json.dumps(data),
             'execute-template', '--file',
             str(ROOT / 'home/dot_claude/modify_settings.json.tmpl'),
         ], text=True, stderr=subprocess.PIPE)
@@ -352,10 +354,11 @@ extends = ":read-only"
         fixture = {
             'model': 'local-model',
             'env': {'NO_LONGER_MANAGED': '1'},
-            'permissions': {'allow': ['Bash(make test)'], 'deny': ['Read(~/secret/**)']},
+            'permissions': {'allow': ['Bash(make test)', 'Bash(go test ./...)'], 'deny': ['Read(~/secret/**)']},
             'sandbox': {
                 'enabled': False, 'excludedCommands': ['python3'],
-                'filesystem': {'disabled': True, 'denyRead': ['~/private'], 'denyWrite': ['~/archive']},
+                'filesystem': {'disabled': True, 'allowWrite': ['~/scratch'],
+                               'denyRead': ['~/private'], 'denyWrite': ['~/archive']},
             },
         }
         first = subprocess.check_output(['sh', '-c', script], input=json.dumps(fixture), text=True)
@@ -364,14 +367,17 @@ extends = ":read-only"
         self.assertEqual(data, json.loads(second))
         self.assertEqual(data['model'], 'local-model')
         self.assertNotIn('NO_LONGER_MANAGED', data['env'])
-        self.assertEqual(data['permissions']['allow'], fixture['permissions']['allow'])
+        self.assertEqual(data['permissions']['allow'],
+                         [*fixture['permissions']['allow'], 'Read(//tmp/agent/**)', 'Edit(//tmp/agent/**)'])
+        self.assertEqual(data['sandbox']['filesystem']['allowWrite'], ['~/scratch', '/tmp/agent'])
+        self.assertEqual(data['permissions']['ask'], ['Bash(go test *)'])
         self.assertIn('Read(~/secret/**)', data['permissions']['deny'])
         sandbox = data['sandbox']
         self.assertTrue(sandbox['enabled'])
         self.assertTrue(sandbox['failIfUnavailable'])
         self.assertFalse(sandbox['autoAllowBashIfSandboxed'])
         self.assertFalse(sandbox['allowUnsandboxedCommands'])
-        self.assertEqual(sandbox['excludedCommands'], [])
+        self.assertEqual(sandbox['excludedCommands'], ['go test *'])
         self.assertFalse(sandbox['filesystem']['disabled'])
         self.assertIn('~/private', sandbox['filesystem']['denyRead'])
         self.assertIn('~/archive', sandbox['filesystem']['denyWrite'])
@@ -384,18 +390,43 @@ extends = ":read-only"
             self.assertIn(path, sandbox['filesystem']['denyWrite'])
 
     @unittest.skipUnless(shutil.which('jq'), 'Claude settings merge requires jq')
-    def test_claude_ssh_to_homelab_host_only_and_always_asks(self):
+    def test_claude_allows_only_inbox_access_on_a_fresh_install(self):
+        for system in ('linux', 'darwin'):
+            with self.subTest(system=system):
+                script = self.claude_script(system=system)
+                first = subprocess.check_output(['sh', '-c', script], input='', text=True)
+                second = subprocess.check_output(['sh', '-c', script], input=first, text=True)
+                data = json.loads(first)
+                permissions = data['permissions']
+                dirs = ['/tmp/agent']
+                if system == 'darwin':
+                    dirs.append('/private/tmp/agent')
+                expected = [f'{tool}(/{path}/**)' for path in dirs for tool in ('Read', 'Edit')]
+                self.assertEqual(permissions['allow'], expected)
+                self.assertEqual(data['sandbox']['filesystem']['allowWrite'], dirs)
+                self.assertNotIn('additionalDirectories', permissions)
+                self.assertEqual(json.loads(second), json.loads(first))
+
+    @unittest.skipUnless(shutil.which('jq'), 'Claude settings merge requires jq')
+    def test_claude_asks_for_go_tests_and_only_the_configured_ssh_host(self):
         fixture = {'permissions': {'ask': ['Bash(ssh other *)']},
                    'sandbox': {'excludedCommands': ['ssh other *']}}
-        script = self.claude_script(extra={'homelab': {'deploy_host': 'docker-host'}})
+        script = self.claude_script(ssh_host='build-host')
         data = json.loads(subprocess.check_output(['sh', '-c', script], input=json.dumps(fixture), text=True))
-        self.assertEqual(data['sandbox']['excludedCommands'], ['ssh docker-host *'])
-        self.assertEqual(data['permissions']['ask'], ['Bash(ssh docker-host *)'])
+        self.assertEqual(data['sandbox']['excludedCommands'], ['go test *', 'ssh build-host *'])
+        self.assertEqual(data['permissions']['ask'], ['Bash(go test *)', 'Bash(ssh build-host *)'])
 
+        # Clearing the managed alias removes only the SSH exception.
         script = self.claude_script()
-        data = json.loads(subprocess.check_output(['sh', '-c', script], input=json.dumps(fixture), text=True))
-        self.assertEqual(data['sandbox']['excludedCommands'], [])
-        self.assertEqual(data['permissions']['ask'], [])
+        data = json.loads(subprocess.check_output(['sh', '-c', script], input=json.dumps(data), text=True))
+        self.assertEqual(data['sandbox']['excludedCommands'], ['go test *'])
+        self.assertEqual(data['permissions']['ask'], ['Bash(go test *)'])
+
+    def test_claude_rejects_wildcards_and_ssh_options(self):
+        for host in ('*', 'build-*', 'build host', '-V'):
+            with self.subTest(host=host), self.assertRaises(subprocess.CalledProcessError) as error:
+                self.claude_script(ssh_host=host)
+            self.assertIn('agents.ssh_host', error.exception.stderr)
 
 
 if __name__ == '__main__':
