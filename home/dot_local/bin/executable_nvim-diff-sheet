@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Neovim diff keys for two files and three-way merges (see :help diff).
+# Keep the key and the direction of each copy visible in 80 columns.
+
+set -euo pipefail
+
+sheet() {
+    cat <<'EOF'
+normal    ]c / [c                  next / previous change
+normal    Ctrl+W w / h / l         focus next / left / right window
+normal    do / :diffget            copy change from other to current
+normal    dp / :diffput            copy change from current to other
+visual    :diffget / :diffput      get / put lines selected with V
+3-way     :ls                      find the buffer number N
+3-way     Ndo / :diffget N         copy change from buffer N to current
+3-way     Ndp / :diffput N         copy change from current to buffer N
+normal    za                       toggle fold under cursor
+normal    zR / zM                  open / close all folds
+command   :diffupdate              refresh diff and folds
+command   :diffoff!                stop diff in this tab, keep windows open
+command   :w / :wa                 save current / all buffers
+command   :wqa                     save all and quit
+command   :qa!                     discard all unsaved changes and quit
+EOF
+}
+
+if command -v fuzzel >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    sheet | fuzzel --dmenu --prompt 'nvim -d> ' --width 78 >/dev/null || true
+else
+    sheet | fzf --no-sort --layout=reverse --prompt='nvim -d> ' >/dev/null || true
+fi
