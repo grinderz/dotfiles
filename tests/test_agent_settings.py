@@ -215,6 +215,36 @@ class ConfigMergeTest(unittest.TestCase):
                 self.assertEqual(set(filesystem['denyRead']), {*expected, '~/private'})
                 self.assertEqual(set(filesystem['denyWrite']), {*expected, '~/archive'})
 
+    def test_codex_reasoning_effort_defaults_only_when_absent(self):
+        self.assertEqual(tomllib.loads(self.merge(''))['model_reasoning_effort'], 'xhigh')
+        for effort in ('ultra', 'low'):
+            with self.subTest(effort=effort):
+                result = self.merge(f'model_reasoning_effort = "{effort}"\n[analytics]\nenabled = true\n')
+                data = tomllib.loads(result)
+                self.assertEqual(data['model_reasoning_effort'], effort)
+                self.assertFalse(data['analytics']['enabled'])
+
+    def test_codex_unchanged_settings_keep_comments_and_formatting(self):
+        current = '# My settings\nmodel  =  "local-model"\n\n' + self.merge('').rstrip()
+        self.assertEqual(self.merge(current), current)
+
+    @unittest.skipUnless(shutil.which('jq'), 'Claude settings merge requires jq')
+    def test_claude_keeps_original_json_until_a_managed_value_changes(self):
+        script = self.claude_script()
+
+        def merge(raw):
+            return subprocess.check_output(['sh', '-c', script], input=raw)
+
+        data = json.loads(merge(b'{"model":"local-model"}'))
+        self.assertEqual(data['model'], 'local-model')
+        reordered = json.dumps(data, sort_keys=True, indent=4).encode()
+        for ending in (b'', b'\n'):
+            with self.subTest(ending=ending):
+                self.assertEqual(merge(reordered + ending), reordered + ending)
+
+        changed = {**data, 'effortLevel': 'low'}
+        self.assertEqual(json.loads(merge(json.dumps(changed).encode())), data)
+
     def test_merge_preserves_local_config_and_is_idempotent(self):
         fixture = '''model = "local-model"
 developer_instructions = "Keep my local instruction."

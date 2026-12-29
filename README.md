@@ -239,15 +239,23 @@ The merge keeps local allow rules and local `allowWrite` entries. It grants
 no write access elsewhere and no extra shell access. If a session opened
 before `chezmoi apply` still cannot write there, start a new one.
 
-Codex receives the corresponding Claude defaults through a merged
-`~/.codex/config.toml`: high reasoning effort, `on-request` approval with
-the `dotfiles` permission profile (workspace writes, network on), dark
-syntax highlighting, and acknowledgement of the full-access warning. The
-model, provider, trusted projects, plugin state and other local keys are
-preserved; existing developer instructions are kept and two rules are
-appended once each: no AI attribution in commits/PRs, and a clarifying
-question before any new task. TOML is reserialized, so local comments are
-not preserved.
+Claude Code may reorder keys in `~/.claude/settings.json`. When the merged
+JSON has the same values, chezmoi keeps the original text, including key
+order, whitespace and the final newline if present. Changes to managed
+values still appear in the diff.
+
+The merge for `~/.codex/config.toml` defaults `model_reasoning_effort` to
+`xhigh` only when the key is absent. It keeps the local effort, model,
+provider, trusted projects, plugins and other local settings. It sets
+`on-request` approval with the `dotfiles` permission profile (workspace
+writes, network on), dark syntax highlighting and acknowledgement of the
+full-access warning. The merge keeps existing developer instructions
+and adds two rules once each. They ask Codex to omit AI attribution in
+commits and pull requests unless requested and to clarify the goal,
+scope or constraints before starting a new task.
+An unchanged configuration keeps its original formatting and comments.
+When managed values change, rewriting the TOML drops local comments.
+
 `~/.codex/AGENTS.md` links to the same shared global instructions as
 Claude's `CLAUDE.md`. If a machine has an explicit legacy
 `sandbox_mode = "read-only"`, the merge stops before granting workspace writes.
@@ -1156,6 +1164,9 @@ installs the first bundle by hand (`sudo flatpak install FILE.flatpak`,
 the file via `flatpak-bundle-update URL`), the conf covers the updates.
 
 ### Browser for links from AyuGram and Obsidian (Linux/Sway)
+
+The default handler for `codex://` links in `mimeapps.list` is
+`chatgpt.desktop`.
 
 HTTP and HTTPS in `mimeapps.list` go through `browser-dispatch`: Brave
 when the focused Sway window has app ID `com.ayugram.desktop` or

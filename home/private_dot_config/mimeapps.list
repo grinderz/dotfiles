@@ -40,6 +40,7 @@ x-scheme-handler/clashmeta=flclash-url-handler.desktop
 x-scheme-handler/flclash=flclash-url-handler.desktop
 x-scheme-handler/flclashx=flclash-url-handler.desktop
 x-scheme-handler/clashx=flclash-url-handler.desktop
+x-scheme-handler/codex=chatgpt.desktop
 
 [Added Associations]
 x-scheme-handler/mailto=aerc.desktop;
