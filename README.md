@@ -239,6 +239,14 @@ The merge keeps local allow rules and local `allowWrite` entries. It grants
 no write access elsewhere and no extra shell access. If a session opened
 before `chezmoi apply` still cannot write there, start a new one.
 
+For an open Codex session on another workstation, use
+[`codex-ssh-handoff`](home/dot_codex/skills/codex-ssh-handoff/SKILL.md).
+Specify the SSH alias and an existing parent directory on the receiving
+machine. Pass the first task path to the open session once. Each exchange
+includes a standalone Python helper. The recipient can send numbered reports
+and wait for follow-ups without installing the skill or applying dotfiles.
+The helper does not start sessions or run a background service.
+
 Claude Code may reorder keys in `~/.claude/settings.json`. When the merged
 JSON has the same values, chezmoi keeps the original text, including key
 order, whitespace and the final newline if present. Changes to managed
