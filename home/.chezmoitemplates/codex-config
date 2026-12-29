@@ -44,7 +44,7 @@
     "approval_policy" "on-request"
     "default_permissions" "dotfiles"
     "permissions" (dict "dotfiles" $profile)
-    "model_reasoning_effort" "xhigh"
+    "model_reasoning_effort" (dig "model_reasoning_effort" "xhigh" $current)
     "analytics" (dict "enabled" false)
     "feedback" (dict "enabled" false)
     "otel" (dict "exporter" "none" "trace_exporter" "none" "metrics_exporter" "none" "log_user_prompt" false)
@@ -63,4 +63,10 @@
 {{- $instructions = printf "%s\n%s" $instructions $clarification | trim -}}
 {{- end -}}
 {{- $_ := set $managed "developer_instructions" $instructions -}}
-{{- mergeOverwrite $current $managed | toToml -}}
+{{- /* The merge modifies $current. Compare with the original before reformatting. */ -}}
+{{- $merged := mergeOverwrite $current $managed -}}
+{{- if deepEqual $merged (fromToml .chezmoi.stdin) -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- toToml $merged -}}
+{{- end -}}

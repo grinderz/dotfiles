@@ -75,14 +75,18 @@
 {{- range $excludedCommands }}
 {{- $askRules = append $askRules (printf "Bash(%s)" .) }}
 {{- end }}
-jq -n '[inputs] | (.[0] // {}) as $current | $current + $managed |
+# Claude Code reorders object keys. Keep its exact bytes when the values agree.
+jq -Rsj '. as $raw |
+    (if test("\\S") then fromjson else {} end) as $current |
+    $current + $managed |
     ($current.permissions.allow // []) as $localAllow |
     .permissions.allow = ($localAllow + ($managed.permissions.allow - $localAllow)) |
     ($current.sandbox.filesystem.allowWrite // []) as $localWrite |
     .sandbox.filesystem.allowWrite = ($localWrite + ($managed.sandbox.filesystem.allowWrite - $localWrite)) |
     .permissions.deny = ((($current.permissions.deny // []) + $managed.permissions.deny | unique) - $otherRules) |
     .sandbox.filesystem.denyRead = ((($current.sandbox.filesystem.denyRead // []) + $managed.sandbox.filesystem.denyRead | unique) - $otherPaths) |
-    .sandbox.filesystem.denyWrite = ((($current.sandbox.filesystem.denyWrite // []) + $managed.sandbox.filesystem.denyWrite | unique) - $otherPaths)' \
+    .sandbox.filesystem.denyWrite = ((($current.sandbox.filesystem.denyWrite // []) + $managed.sandbox.filesystem.denyWrite | unique) - $otherPaths) |
+    if . == $current then $raw else ., "\n" end' \
     --argjson otherRules {{ $otherRules | toJson | squote }} \
     --argjson otherPaths {{ $otherPaths | toJson | squote }} \
     --argjson managed "$(cat <<'JSON'
