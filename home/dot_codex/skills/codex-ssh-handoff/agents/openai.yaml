@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex SSH Handoff"
+  short_description: "Exchange tasks and replies with an open Codex over SSH"
+  default_prompt: "Use $codex-ssh-handoff to coordinate a task with my open Codex session on another machine over SSH. I will pass the first task path once."
