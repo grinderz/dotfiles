@@ -138,6 +138,30 @@ Library
 .config/git/config.work.inc
 {{ end }}
 
+# Link only synced projects. Keep generated profiles in real directories.
+{{ $config := joinPath .chezmoi.homeDir ".config" }}
+{{ $xdg := env "XDG_CONFIG_HOME" | default $config | clean }}
+{{ range $link, $relative := .synced_configs }}
+{{ $name := first (splitList "/" $link) }}
+{{ $target := joinPath $.chezmoi.homeDir "sync" $relative }}
+{{ $dir := stat $target }}
+{{ $ready := and $dir $dir.isDir }}
+{{ if and $ready (eq $name "homelab") }}
+{{ $profile := stat (joinPath $target "chezmoi.toml") }}
+{{ $ready = and $profile (eq $profile.type "file") }}
+{{ end }}
+{{ if or (ne $xdg $config) (not $ready) }}
+.config/{{ $name }}
+{{ else if ne $link $name }}
+{{ $parent := joinPath $config $name }}
+{{ $existing := lstat $parent }}
+{{ if and $existing (not $existing.isDir) }}
+{{ warnf "Skipping %s because local profiles need a real directory" $parent }}
+.config/{{ $name }}
+{{ end }}
+{{ end }}
+{{ end }}
+
 # the JetBrains vmoptions block is written only when options are listed in
 # the private toml
 {{ if not (hasKey . "jetbrains") }}

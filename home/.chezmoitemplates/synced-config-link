@@ -1,0 +1,11 @@
+{{- $home := .root.chezmoi.homeDir -}}
+{{- $target := joinPath $home "sync" (index .root.synced_configs .name) -}}
+{{- $link := joinPath $home ".config" .name -}}
+{{- with lstat $link -}}
+{{- if ne .type "symlink" -}}
+{{- fail (printf "Reconcile local files in %s with %s before applying dotfiles" $link $target) -}}
+{{- else if or (not (stat $link)) (ne (output "realpath" $link) (output "realpath" $target)) -}}
+{{- fail (printf "Check the existing link %s before switching it to %s" $link $target) -}}
+{{- end -}}
+{{- end -}}
+{{- $target -}}

@@ -51,5 +51,13 @@ ok = "9ece6a"
 mail = ".local/share/mail"
 msmtp_queue = ".local/state/msmtpq/queue"
 
+# Links under ~/.config and their private directories under ~/sync.
+[synced_configs]
+openwrt-buildroot = "openwrt/buildroot"
+openwrt-feed-builder = "openwrt/feed-builder"
+openwrt-openconnect = "openwrt/openconnect"
+"openwrt-infra/source" = "openwrt/infra"
+"homelab/source" = "homelab"
+
 # Set per-OS paths in [data.agents.deny_paths] in the private chezmoi.toml.
 [agents.deny_paths]

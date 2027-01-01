@@ -159,23 +159,40 @@ targets on each workstation.
   retiring old profiles in `~/.config/openwrt-scripts/`. Check the build
   and VPN tools separately as described below.
 
-OpenWrt settings use a separate Syncthing folder, `~/sync/openwrt/`,
-shared only with trusted devices. Each project reads its own configuration.
-For router administration, edit `infra/chezmoi.toml` there. In the
-`openwrt-infra` checkout on each workstation, preview with `make config.status`,
-then run `make config.apply` and `make config.verify`. These targets use
-a separate chezmoi source and ignore `args`, including `--dry-run`.
-The build tools and VPN client can use their synced settings without
-applying dotfiles. Before switching, inspect existing files and symlink
-targets, preserve their contents and check that synchronization is complete.
-Link each XDG directory to its own private directory under `~/sync/openwrt/`.
-The XDG base is `$XDG_CONFIG_HOME`, defaulting to `~/.config`.
+**Homelab.** Share `~/sync/homelab/` only with trusted workstations. Once
+`chezmoi.toml` is present there, `make dotfiles.status` previews a link
+from `~/.config/homelab/source` to that directory. Run `make dotfiles.apply`
+after checking any existing files and links. Keep `~/.config/homelab/`
+itself a private directory. The homelab checkout renders each host's
+files into the separate local `hosts/` tree. Use `make config.check HOST=nas`
+there with the intended profile name. With a custom `XDG_CONFIG_HOME`,
+dotfiles skips the link. Create it under that base or set `HOMELAB_CONFIG`
+to the private TOML.
 
-| XDG directory | Synced directory | Files |
+**OpenWrt.** Share the separate Syncthing folder `~/sync/openwrt/` only
+with trusted devices. Chezmoi manages one link per project when its
+synced directory exists. Wait for synchronization to finish, check
+`make dotfiles.status`, then run `make dotfiles.apply`. Check any local
+files and links pointing elsewhere before applying. Chezmoi refuses
+to replace them. The build tools and VPN client can use existing links
+to the synced directories immediately.
+
+| Link under `~/.config/` | Directory under `~/sync/openwrt/` | Files |
 |---|---|---|
 | `openwrt-buildroot` | `buildroot/` | `config.mk`, `asu.toml` |
 | `openwrt-feed-builder` | `feed-builder/` | `config.mk`, `config.yaml` |
 | `openwrt-openconnect` | `openconnect/` | `vpn.conf` |
+| `openwrt-infra/source` | `infra/` | `chezmoi.toml`, `hosts/<ssh-alias>/` |
+
+With a custom `XDG_CONFIG_HOME`, chezmoi skips these four links.
+Set up the same links under that directory. Keep
+`openwrt-infra/` itself a real directory so the generated `scripts/`
+profiles stay local. For router administration, edit `infra/chezmoi.toml`
+in the synced folder. In the `openwrt-infra` checkout on each workstation,
+preview with `make config.status`, then run `make config.apply` and
+`make config.verify`. These targets use a separate chezmoi source and
+ignore `args`, including `--dry-run`. Set `OPENWRT_CONFIG` to select a
+different inventory for local profiles and router deployments.
 
 Carry over `DEPLOY_DEST` and any `PUBLISH_DEST` to the corresponding
 `config.mk`. A `vpn.conf` beside the VPN scripts overrides the XDG file.
